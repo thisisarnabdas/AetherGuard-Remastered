@@ -8,10 +8,12 @@ name: Release (Windows + Linux + Android)
 #   AetherGuard-<version>-windows-x64.zip   (portable)
 #   AetherGuard-<version>-x86_64.AppImage   (+ .zsync)
 #   AetherGuard-<version>-android-arm64-v8a.apk
-# under the rolling tag v<version> (updated in place on every main build).
+# under the rolling tag v<version> (moved to the newest main commit on
+# every main build).
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -103,113 +105,204 @@ jobs:
   android:
     name: Android APK (${{ matrix.abi }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      # Qt 6.12 is built with NDK r30 and needs JDK 21. Use the same NDK
+      # for vcpkg (Botan) and for the app, otherwise linking can fail with
+      # missing libc++ / ABI symbols.
+      NDK_VERSION: 30.0.16248370
+      # Pin vcpkg to a tag or commit for reproducible builds.
+      # Empty means the default branch.
+      VCPKG_REF: ""
     strategy:
       fail-fast: false
       matrix:
         include:
           - abi: arm64-v8a
-            triplet: arm64-android
+            vcpkg_triplet: arm64-android-release
             qt_arch: android_arm64_v8a
     steps:
       - uses: actions/checkout@v5
-      - name: Set up JDK 17
+
+      - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
-      # Direct sdkmanager install (the runner image ships the SDK +
-      # cmdline tools; this also avoids a Node-20-era setup action).
+          java-version: '21'
+
       - name: Install Android SDK packages + NDK
         run: |
+          set -euo pipefail
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           SDKMANAGER=$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)
           [ -n "$SDKMANAGER" ] || SDKMANAGER=$(command -v sdkmanager || true)
           if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found under $ANDROID_SDK_ROOT/cmdline-tools:"
-            ls -R "$ANDROID_SDK_ROOT/cmdline-tools" 2>/dev/null | head -50
+            echo "sdkmanager not found under $ANDROID_SDK_ROOT/cmdline-tools"
             exit 1
           fi
           echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264"
-          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/26.3.11579264" >> "$GITHUB_ENV"
-          ls "$ANDROID_SDK_ROOT/ndk/26.3.11579264/build/cmake/android.toolchain.cmake"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION"
+          NDK="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION"
+          ls "$NDK/build/cmake/android.toolchain.cmake"
+          # vcpkg reads ANDROID_NDK_HOME, Qt reads ANDROID_NDK_ROOT.
+          # The runner image presets both to its own NDK, so override them.
+          {
+            echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+            echo "ANDROID_NDK_ROOT=$NDK"
+            echo "ANDROID_NDK_HOME=$NDK"
+          } >> "$GITHUB_ENV"
+
+      # Android cross builds need a desktop Qt of the same version
+      # (QT_HOST_PATH) for moc, rcc, androiddeployqt and friends.
+      # Both installs overwrite QT_ROOT_DIR, so use step outputs below.
+      - name: Install Qt host (desktop gcc_64)
+        id: qt_host
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+
       - name: Install Qt (Android ${{ matrix.qt_arch }})
         id: qt
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.0'
-          target: 'android'
+          target: android
           arch: ${{ matrix.qt_arch }}
+          cache: true
+
       - name: Fetch vcpkg
         uses: actions/checkout@v5
         with:
           repository: microsoft/vcpkg
+          ref: ${{ env.VCPKG_REF }}
           path: vcpkg
-      - name: Build Botan (${{ matrix.triplet }})
-        env:
-          # Build Botan against the same NDK the app build uses
-          # (otherwise vcpkg picks the runner image's newer NDK).
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_ROOT }}
+
+      # Release-only triplet: vcpkg otherwise builds debug AND release,
+      # which doubles the Botan build time for nothing.
+      - name: Create release-only vcpkg triplet
         run: |
+          mkdir -p "$RUNNER_TEMP/triplets"
+          cat > "$RUNNER_TEMP/triplets/${{ matrix.vcpkg_triplet }}.cmake" <<'EOF'
+          set(VCPKG_TARGET_ARCHITECTURE arm64)
+          set(VCPKG_CRT_LINKAGE dynamic)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_CMAKE_SYSTEM_NAME Android)
+          set(VCPKG_BUILD_TYPE release)
+          EOF
+
+      # Binary archives are keyed by package ABI hash inside the folder,
+      # so restoring the newest cache is always safe.
+      - name: Cache vcpkg binary archives
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: vcpkg-archives-${{ matrix.vcpkg_triplet }}-${{ env.NDK_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-archives-${{ matrix.vcpkg_triplet }}-${{ env.NDK_VERSION }}-
+
+      - name: Build Botan (${{ matrix.vcpkg_triplet }})
+        run: |
+          set -euo pipefail
           ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
-          ./vcpkg/vcpkg install botan:${{ matrix.triplet }} --triplet ${{ matrix.triplet }}
+          ./vcpkg/vcpkg install "botan:${{ matrix.vcpkg_triplet }}" \
+            --triplet "${{ matrix.vcpkg_triplet }}" \
+            --overlay-triplets="$RUNNER_TEMP/triplets"
+
       - name: Configure + build APK
         run: |
-          # install-qt-action v4 exposes `qt-root-dir` (the old `qtPath`
-          # output no longer exists); resolve defensively either way.
+          set -euo pipefail
           QT_PATH="${{ steps.qt.outputs.qt-root-dir }}"
-          if [ ! -d "$QT_PATH/lib/cmake/Qt6" ] && [ -d "$QT_PATH/${{ matrix.qt_arch }}/lib/cmake/Qt6" ]; then
-            QT_PATH="$QT_PATH/${{ matrix.qt_arch }}"
-          fi
-          if [ ! -d "$QT_PATH/lib/cmake/Qt6" ]; then
-            FOUND=$(find "$HOME/Qt" -name Qt6Config.cmake -path "*${{ matrix.qt_arch }}*" 2>/dev/null | head -1)
-            QT_PATH=$(dirname "$(dirname "$(dirname "$(dirname "$FOUND")")")")
-          fi
-          echo "Qt Android kit: $QT_PATH"
-          ls "$QT_PATH/lib/cmake/Qt6/Qt6Config.cmake"
-          # Host Qt kit (gcc_64) for cross-build tools: install-qt-action
-          # exports QT_HOST_PATH; fall back to the sibling kit dir.
-          QT_HOST_PATH="${QT_HOST_PATH:-$(dirname "$QT_PATH")/gcc_64}"
-          echo "Qt host kit: $QT_HOST_PATH"
-          # Classic-mode vcpkg installs to vcpkg/installed/<triplet>
-          # (manifest mode would be ./vcpkg_installed/<triplet>).
-          BOTAN_ROOT=""
-          for cand in "$PWD/vcpkg/installed/${{ matrix.triplet }}" "$PWD/vcpkg_installed/${{ matrix.triplet }}"; do
-            if find "$cand" -name 'BotanConfig.cmake' 2>/dev/null | grep -q .; then BOTAN_ROOT="$cand"; break; fi
-          done
-          [ -n "$BOTAN_ROOT" ] || { echo "Botan install not found (vcpkg/installed or vcpkg_installed)"; find "$PWD/vcpkg" -name 'BotanConfig.cmake' 2>/dev/null | head; exit 1; }
-          BOTAN_DIR=$(dirname "$(find "$BOTAN_ROOT" -name 'BotanConfig.cmake' | head -1)")
-          echo "Botan root: $BOTAN_ROOT (config dir: $BOTAN_DIR)"
-          # Prefer Qt's toolchain file: it chains the NDK toolchain and
-          # sets CMAKE_FIND_ROOT_PATH/QT_HOST_PATH correctly (the plain
-          # NDK toolchain re-roots find_package searches and misses the
-          # Qt component configs). Explicit *_DIR vars as belt+braces.
+          QT_HOST="${{ steps.qt_host.outputs.qt-root-dir }}"
+          [ -f "$QT_HOST/lib/cmake/Qt6/Qt6Config.cmake" ] || QT_HOST="$(dirname "$QT_PATH")/gcc_64"
           TOOLCHAIN="$QT_PATH/lib/cmake/Qt6/qt.toolchain.cmake"
-          [ -f "$TOOLCHAIN" ] || TOOLCHAIN="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake"
-          echo "Toolchain: $TOOLCHAIN"
+          for f in "$TOOLCHAIN" "$QT_HOST/lib/cmake/Qt6/Qt6Config.cmake"; do
+            [ -f "$f" ] || { echo "Missing: $f"; exit 1; }
+          done
+          echo "Qt Android kit: $QT_PATH"
+          echo "Qt host kit:    $QT_HOST"
+          echo "NDK:            $ANDROID_NDK_ROOT"
+
+          # Classic-mode vcpkg installs to vcpkg/installed/<triplet>.
+          BOTAN_PREFIX="$PWD/vcpkg/installed/${{ matrix.vcpkg_triplet }}"
+          [ -d "$BOTAN_PREFIX" ] || { echo "Missing: $BOTAN_PREFIX"; exit 1; }
+          echo "Botan files:"
+          find "$BOTAN_PREFIX" -iname '*botan*' -maxdepth 4 | sort
+          # The vcpkg Botan port ships pkg-config files and usually no
+          # BotanConfig.cmake, so expose both lookup styles.
+          export PKG_CONFIG_PATH="$BOTAN_PREFIX/lib/pkgconfig:$BOTAN_PREFIX/share/pkgconfig"
+          EXTRA=()
+          BOTAN_CFG=$(find "$BOTAN_PREFIX" -name 'BotanConfig.cmake' | head -1 || true)
+          if [ -n "$BOTAN_CFG" ]; then
+            EXTRA+=(-DBotan_DIR="$(dirname "$BOTAN_CFG")")
+          fi
+
+          # Qt's toolchain file chains the NDK toolchain and adds the Qt kit
+          # to CMAKE_FIND_ROOT_PATH. The plain NDK toolchain restricts
+          # find_package to the NDK sysroot, which caused the Qt6Core error.
           cmake -S . -B build-android/${{ matrix.abi }} -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
+            -DQT_HOST_PATH="$QT_HOST" \
             -DANDROID_ABI=${{ matrix.abi }} \
-            -DANDROID_PLATFORM=android-26 \
+            -DANDROID_PLATFORM=android-28 \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
             -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
-            -DQT_HOST_PATH="$QT_HOST_PATH" \
-            -DQt6_DIR="$QT_PATH/lib/cmake/Qt6" \
-            -DBotan_DIR="$BOTAN_DIR" \
-            -DCMAKE_PREFIX_PATH="$QT_PATH;$BOTAN_ROOT"
-          cmake --build build-android/${{ matrix.abi }} --target aetherguard -j
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$BOTAN_PREFIX" \
+            -DCMAKE_FIND_ROOT_PATH="$BOTAN_PREFIX" \
+            "${EXTRA[@]}" \
+            -Wno-deprecated
+
+          # `apk` runs androiddeployqt; `aetherguard` alone only builds the .so.
+          cmake --build build-android/${{ matrix.abi }} --target apk -j
           find build-android -name '*.apk' -exec ls -lh {} \;
-      - name: Name + upload APK
+
+      # A release APK is built unsigned and will not install. Sign it with
+      # the keystore from repository secrets (ANDROID_KEYSTORE_B64,
+      # ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS). Without them, a throwaway
+      # key is used, so every build has a different signature and cannot be
+      # installed as an update over the previous one.
+      - name: Align + sign + name APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
+          set -euo pipefail
           VERSION=$(grep -m1 -A1 '^project(AetherGuard' CMakeLists.txt | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-          APK=$(find build-android -name '*.apk' | head -1)
-          cp "$APK" "AetherGuard-$VERSION-android-${{ matrix.abi }}.apk"
-          ls -lh AetherGuard-$VERSION-android-${{ matrix.abi }}.apk
+          APK_IN=$(find build-android -name '*.apk' -path '*release*' | head -1)
+          [ -n "$APK_IN" ] || APK_IN=$(find build-android -name '*.apk' | head -1)
+          [ -n "$APK_IN" ] || { echo "No APK produced"; exit 1; }
+          echo "Input APK: $APK_IN"
+
+          BT="$ANDROID_SDK_ROOT/build-tools/$(ls "$ANDROID_SDK_ROOT/build-tools" | sort -V | tail -1)"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            KS="$RUNNER_TEMP/release.jks"; PASS="$KEYSTORE_PASS"; ALIAS="${KEY_ALIAS:-key0}"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 not set, signing with a throwaway debug key"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/debug.jks" -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            KS="$RUNNER_TEMP/debug.jks"; PASS=android; ALIAS=androiddebugkey
+          fi
+
+          OUT="AetherGuard-$VERSION-android-${{ matrix.abi }}.apk"
+          "$BT/zipalign" -f -p 4 "$APK_IN" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" \
+            --ks-key-alias "$ALIAS" --key-pass "pass:$PASS" \
+            --out "$OUT" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify "$OUT"
+          ls -lh "$OUT"
+
       - uses: actions/upload-artifact@v6
         with:
           name: AetherGuard-android-${{ matrix.abi }}
           path: AetherGuard-*-android-${{ matrix.abi }}.apk
+          if-no-files-found: error
 
   release:
     name: Publish unified Release
@@ -227,15 +320,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           VERSION=$(grep -m1 -A1 '^project(AetherGuard' CMakeLists.txt | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
           TAG="v$VERSION"
           echo "Releasing $TAG with assets:"
           ls -lh dist/
-          ASSETS=$(ls dist/AetherGuard-*-windows-x64.exe dist/AetherGuard-*-windows-x64.zip dist/AetherGuard-*-x86_64.AppImage dist/AetherGuard-*-x86_64.AppImage.zsync dist/AetherGuard-*-android-*.apk 2>/dev/null)
+
+          # Fail if any platform asset is missing instead of publishing a
+          # partial release.
+          ASSETS=()
+          for suffix in windows-x64.exe windows-x64.zip x86_64.AppImage x86_64.AppImage.zsync android-arm64-v8a.apk; do
+            f=$(ls dist/AetherGuard-*-"$suffix" 2>/dev/null | head -1 || true)
+            [ -n "$f" ] || { echo "::error::Missing release asset: AetherGuard-*-$suffix"; exit 1; }
+            ASSETS+=("$f")
+          done
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" $ASSETS --clobber
+            # Rolling release: move the tag to this commit, then replace assets.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
+              -f sha="$GITHUB_SHA" -F force=true \
+              || echo "::warning::Could not move tag $TAG to $GITHUB_SHA"
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" $ASSETS \
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --target "$GITHUB_SHA" \
               --title "AetherGuard $VERSION" \
               --generate-notes \
               --latest
