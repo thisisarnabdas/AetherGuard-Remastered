@@ -3,8 +3,8 @@
 #include "Crypto.h"
 #include "Totp.h"
 
-#include <botan/auto_rng.h>
 #include <botan/ec_group.h>
+#include <botan/system_rng.h>
 #include <botan/ecdsa.h>
 #include <botan/pem.h>
 #include <botan/pkcs8.h>
@@ -424,8 +424,8 @@ bool VaultSyncEngine::ensureIdentity()
     m_keyPem = loadFile(keyPath);
     if (m_certPem.isEmpty() || m_keyPem.isEmpty()) {
         try {
-            Botan::AutoSeeded_RNG rng;
-            Botan::ECDSA_PrivateKey key(rng, Botan::EC_Group("secp256r1"));
+            Botan::RandomNumberGenerator &rng = Botan::system_rng();
+            Botan::ECDSA_PrivateKey key(rng, Botan::EC_Group::from_name("secp256r1"));
             Botan::X509_Cert_Options opts(QStringLiteral("AetherGuard").toStdString());
             opts.add_ex_constraint(Botan::OID("1.3.6.1.5.5.7.3.1")); // serverAuth
             opts.add_ex_constraint(Botan::OID("1.3.6.1.5.5.7.3.2")); // clientAuth
