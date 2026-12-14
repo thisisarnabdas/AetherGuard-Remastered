@@ -148,6 +148,10 @@ jobs:
           repository: microsoft/vcpkg
           path: vcpkg
       - name: Build Botan (${{ matrix.triplet }})
+        env:
+          # Build Botan against the same NDK the app build uses
+          # (otherwise vcpkg picks the runner image's newer NDK).
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_ROOT }}
         run: |
           ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
           ./vcpkg/vcpkg install botan:${{ matrix.triplet }} --triplet ${{ matrix.triplet }}
@@ -165,20 +169,35 @@ jobs:
           fi
           echo "Qt Android kit: $QT_PATH"
           ls "$QT_PATH/lib/cmake/Qt6/Qt6Config.cmake"
-          BOTAN_CFG=$(find "$PWD/vcpkg_installed/${{ matrix.triplet }}" -name 'BotanConfig.cmake' | head -1)
-          BOTAN_DIR=$(dirname "$BOTAN_CFG")
-          echo "Botan config dir: $BOTAN_DIR"
-          # Explicit *_DIR vars: with the NDK toolchain loaded,
-          # CMAKE_PREFIX_PATH alone is re-rooted under the sysroot and
-          # find_package(Qt6/Botan) misses the host-side prefixes.
+          # Host Qt kit (gcc_64) for cross-build tools: install-qt-action
+          # exports QT_HOST_PATH; fall back to the sibling kit dir.
+          QT_HOST_PATH="${QT_HOST_PATH:-$(dirname "$QT_PATH")/gcc_64}"
+          echo "Qt host kit: $QT_HOST_PATH"
+          # Classic-mode vcpkg installs to vcpkg/installed/<triplet>
+          # (manifest mode would be ./vcpkg_installed/<triplet>).
+          BOTAN_ROOT=""
+          for cand in "$PWD/vcpkg/installed/${{ matrix.triplet }}" "$PWD/vcpkg_installed/${{ matrix.triplet }}"; do
+            if find "$cand" -name 'BotanConfig.cmake' 2>/dev/null | grep -q .; then BOTAN_ROOT="$cand"; break; fi
+          done
+          [ -n "$BOTAN_ROOT" ] || { echo "Botan install not found (vcpkg/installed or vcpkg_installed)"; find "$PWD/vcpkg" -name 'BotanConfig.cmake' 2>/dev/null | head; exit 1; }
+          BOTAN_DIR=$(dirname "$(find "$BOTAN_ROOT" -name 'BotanConfig.cmake' | head -1)")
+          echo "Botan root: $BOTAN_ROOT (config dir: $BOTAN_DIR)"
+          # Prefer Qt's toolchain file: it chains the NDK toolchain and
+          # sets CMAKE_FIND_ROOT_PATH/QT_HOST_PATH correctly (the plain
+          # NDK toolchain re-roots find_package searches and misses the
+          # Qt component configs). Explicit *_DIR vars as belt+braces.
+          TOOLCHAIN="$QT_PATH/lib/cmake/Qt6/qt.toolchain.cmake"
+          [ -f "$TOOLCHAIN" ] || TOOLCHAIN="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake"
+          echo "Toolchain: $TOOLCHAIN"
           cmake -S . -B build-android/${{ matrix.abi }} -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
             -DANDROID_ABI=${{ matrix.abi }} \
             -DANDROID_PLATFORM=android-26 \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DQT_HOST_PATH="$QT_HOST_PATH" \
             -DQt6_DIR="$QT_PATH/lib/cmake/Qt6" \
             -DBotan_DIR="$BOTAN_DIR" \
-            -DCMAKE_PREFIX_PATH="$QT_PATH;$PWD/vcpkg_installed/${{ matrix.triplet }}"
+            -DCMAKE_PREFIX_PATH="$QT_PATH;$BOTAN_ROOT"
           cmake --build build-android/${{ matrix.abi }} --target aetherguard -j
           find build-android -name '*.apk' -exec ls -lh {} \;
       - name: Name + upload APK

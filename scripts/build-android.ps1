@@ -68,10 +68,13 @@ if ($BotanDir) {
     Require-Path $BotanDir 'Botan_DIR'
     $prefixArgs += "-DBotan_DIR=$BotanDir"
 } else {
+    # Classic-mode vcpkg installs to <vcpkg-root>/installed/<triplet>;
+    # manifest mode uses ./vcpkg_installed/<triplet>. Accept both.
     $candidates = @(
+        (Join-Path $root "vcpkg\installed\$triplet"),
         (Join-Path $root "vcpkg_installed\$triplet"),
         (Join-Path $env:VCPKG_ROOT "installed\$triplet")
-    ) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'lib\cmake')) }
+    ) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'share\botan\BotanConfig.cmake')) }
     if ($candidates) {
         $prefixArgs += "-DCMAKE_PREFIX_PATH=$($candidates[0])"
         $botanCfg = Get-ChildItem $candidates[0] -Recurse -Filter 'BotanConfig.cmake' |
@@ -89,6 +92,20 @@ if (-not $cmake -and (Test-Path 'C:\msys64\ucrt64\bin\cmake.exe')) {
     $cmake = 'C:\msys64\ucrt64\bin\cmake.exe'
 }
 Require-Path $cmake 'CMake'
+
+# Prefer Qt's toolchain file (chains the NDK toolchain and sets the
+# find root / host path correctly); fall back to the plain NDK one.
+$qtToolchain = Join-Path $QtDir 'lib\cmake\Qt6\qt.toolchain.cmake'
+if (Test-Path $qtToolchain) {
+    $toolchain = $qtToolchain
+    $hostQt = $env:QT_HOST_PATH
+    if (-not $hostQt) {
+        $sibling = Join-Path (Split-Path $QtDir -Parent) 'gcc_64'
+        if (Test-Path $sibling) { $hostQt = $sibling }
+    }
+    if ($hostQt) { $prefixArgs += "-DQT_HOST_PATH=$hostQt" }
+    $prefixArgs += "-DANDROID_NDK_ROOT=$NdkDir"
+}
 
 # --- Configure + build -------------------------------------------------------
 $build = Join-Path $root "build-android\$Abi"

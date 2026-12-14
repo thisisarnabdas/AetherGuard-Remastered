@@ -57,8 +57,11 @@ if [ -n "$BOTAN_DIR_ARG" ]; then
     PREFIX_ARGS+=(-DBotan_DIR="$BOTAN_DIR_ARG")
 else
     BOTAN_PREFIX=""
-    for cand in "$ROOT/vcpkg_installed/$TRIPLET" "${VCPKG_ROOT:-}/installed/$TRIPLET"; do
-        if [ -d "$cand/lib/cmake" ]; then BOTAN_PREFIX="$cand"; break; fi
+    # Classic-mode vcpkg: <root>/installed/<triplet>; manifest mode:
+    # ./vcpkg_installed/<triplet>. Accept both (Botan config lives in
+    # share/botan/BotanConfig.cmake).
+    for cand in "$ROOT/vcpkg/installed/$TRIPLET" "$ROOT/vcpkg_installed/$TRIPLET" "${VCPKG_ROOT:-}/installed/$TRIPLET"; do
+        if find "$cand" -name 'BotanConfig.cmake' 2>/dev/null | grep -q .; then BOTAN_PREFIX="$cand"; break; fi
     done
     [ -n "$BOTAN_PREFIX" ] \
         || fail "Botan 3 for $TRIPLET not found. Run: vcpkg install botan:$TRIPLET --triplet $TRIPLET (or pass --botan-dir)."
@@ -71,9 +74,19 @@ command -v cmake >/dev/null || fail "cmake not found in PATH"
 command -v ninja >/dev/null || fail "ninja not found in PATH"
 [ -n "${JAVA_HOME:-}" ] || echo "warning: JAVA_HOME unset — androiddeployqt/Gradle need JDK 17." >&2
 
+# Prefer Qt's toolchain file (chains the NDK toolchain and sets the
+# find root / host path correctly); fall back to the plain NDK one.
+TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake"
+if [ -f "$QT_DIR/lib/cmake/Qt6/qt.toolchain.cmake" ]; then
+    TOOLCHAIN_FILE="$QT_DIR/lib/cmake/Qt6/qt.toolchain.cmake"
+    QT_HOST_PATH="${QT_HOST_PATH:-$(dirname "$QT_DIR")/gcc_64}"
+    [ -d "$QT_HOST_PATH" ] && PREFIX_ARGS+=(-DQT_HOST_PATH="$QT_HOST_PATH")
+    PREFIX_ARGS+=(-DANDROID_NDK_ROOT="$NDK_DIR")
+fi
+
 BUILD_DIR="build-android/$ABI"
 cmake -S . -B "$BUILD_DIR" -G Ninja \
-    "-DCMAKE_TOOLCHAIN_FILE=$NDK_DIR/build/cmake/android.toolchain.cmake" \
+    "-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN_FILE" \
     "-DANDROID_ABI=$ABI" \
     "-DANDROID_PLATFORM=android-$API" \
     "-DCMAKE_BUILD_TYPE=$BUILD_TYPE" \
