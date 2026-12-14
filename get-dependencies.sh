@@ -26,7 +26,7 @@ get-debloated-pkgs --add-mesa --prefer-nano
 
 echo "Fetching bundled Syncthing..."
 echo "---------------------------------------------------------------"
-./scripts/fetch-syncthing.sh
+bash ./scripts/fetch-syncthing.sh
 
 echo "Building AetherGuard..."
 echo "---------------------------------------------------------------"
