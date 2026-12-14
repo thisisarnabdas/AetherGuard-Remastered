@@ -46,7 +46,8 @@ void disableCoreDumps()
 {
 #if defined(Q_OS_UNIX)
     // Secrets must never end up in a crash dump.
-    setrlimit(RLIMIT_CORE, &rlimit{0, 0});
+    const struct rlimit noCore{0, 0};
+    setrlimit(RLIMIT_CORE, &noCore);
 #endif
 }
 
