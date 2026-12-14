@@ -61,7 +61,9 @@ if (-not $env:JAVA_HOME) {
 }
 
 $triplet = 'arm64-android'
-$prefixArgs = @("-DCMAKE_PREFIX_PATH=$QtDir")
+# Explicit *_DIR vars: with the NDK toolchain loaded, CMAKE_PREFIX_PATH
+# alone is re-rooted under the sysroot and find_package misses Qt/Botan.
+$prefixArgs = @("-DCMAKE_PREFIX_PATH=$QtDir", "-DQt6_DIR=$(Join-Path $QtDir 'lib\cmake\Qt6')")
 if ($BotanDir) {
     Require-Path $BotanDir 'Botan_DIR'
     $prefixArgs += "-DBotan_DIR=$BotanDir"
@@ -72,6 +74,11 @@ if ($BotanDir) {
     ) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'lib\cmake')) }
     if ($candidates) {
         $prefixArgs += "-DCMAKE_PREFIX_PATH=$($candidates[0])"
+        $botanCfg = Get-ChildItem $candidates[0] -Recurse -Filter 'BotanConfig.cmake' |
+            Select-Object -First 1
+        if ($botanCfg) {
+            $prefixArgs += "-DBotan_DIR=$($botanCfg.DirectoryName)"
+        }
     } else {
         throw "Botan 3 for $triplet not found. Run: vcpkg install botan:$triplet --triplet $triplet  (or pass -BotanDir). See docs/android.md."
     }

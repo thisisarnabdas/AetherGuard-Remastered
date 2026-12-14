@@ -165,11 +165,19 @@ jobs:
           fi
           echo "Qt Android kit: $QT_PATH"
           ls "$QT_PATH/lib/cmake/Qt6/Qt6Config.cmake"
+          BOTAN_CFG=$(find "$PWD/vcpkg_installed/${{ matrix.triplet }}" -name 'BotanConfig.cmake' | head -1)
+          BOTAN_DIR=$(dirname "$BOTAN_CFG")
+          echo "Botan config dir: $BOTAN_DIR"
+          # Explicit *_DIR vars: with the NDK toolchain loaded,
+          # CMAKE_PREFIX_PATH alone is re-rooted under the sysroot and
+          # find_package(Qt6/Botan) misses the host-side prefixes.
           cmake -S . -B build-android/${{ matrix.abi }} -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=${{ matrix.abi }} \
             -DANDROID_PLATFORM=android-26 \
             -DCMAKE_BUILD_TYPE=Release \
+            -DQt6_DIR="$QT_PATH/lib/cmake/Qt6" \
+            -DBotan_DIR="$BOTAN_DIR" \
             -DCMAKE_PREFIX_PATH="$QT_PATH;$PWD/vcpkg_installed/${{ matrix.triplet }}"
           cmake --build build-android/${{ matrix.abi }} --target aetherguard -j
           find build-android -name '*.apk' -exec ls -lh {} \;

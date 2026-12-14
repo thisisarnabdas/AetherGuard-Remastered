@@ -50,7 +50,9 @@ fi
 [ -n "$QT_DIR" ] && [ -d "$QT_DIR/lib/cmake/Qt6" ] \
     || fail "Qt Android kit for $ABI not found (set QT_ANDROID_DIR)."
 
-PREFIX_ARGS=(-DCMAKE_PREFIX_PATH="$QT_DIR")
+# Explicit *_DIR vars: with the NDK toolchain loaded, CMAKE_PREFIX_PATH
+# alone is re-rooted under the sysroot and find_package misses Qt/Botan.
+PREFIX_ARGS=(-DCMAKE_PREFIX_PATH="$QT_DIR" -DQt6_DIR="$QT_DIR/lib/cmake/Qt6")
 if [ -n "$BOTAN_DIR_ARG" ]; then
     PREFIX_ARGS+=(-DBotan_DIR="$BOTAN_DIR_ARG")
 else
@@ -61,6 +63,8 @@ else
     [ -n "$BOTAN_PREFIX" ] \
         || fail "Botan 3 for $TRIPLET not found. Run: vcpkg install botan:$TRIPLET --triplet $TRIPLET (or pass --botan-dir)."
     PREFIX_ARGS+=(-DCMAKE_PREFIX_PATH="$BOTAN_PREFIX")
+    BOTAN_CFG="$(find "$BOTAN_PREFIX" -name 'BotanConfig.cmake' | head -1)"
+    [ -n "$BOTAN_CFG" ] && PREFIX_ARGS+=(-DBotan_DIR="$(dirname "$BOTAN_CFG")")
 fi
 
 command -v cmake >/dev/null || fail "cmake not found in PATH"
