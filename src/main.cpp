@@ -86,6 +86,10 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("AetherGuard"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("AetherGuard"));
     QGuiApplication::setApplicationVersion(QStringLiteral("1.0.0"));
+    // Window/taskbar icon for every top-level window (the exe file icon
+    // alone doesn't always surface in the taskbar while running).
+    QGuiApplication::setWindowIcon(
+        QIcon(QStringLiteral(":/qt/qml/AetherGuard/assets/aetherguard.svg")));
     QGuiApplication::setQuitOnLastWindowClosed(false);
 
     // Force the OpenSSL TLS backend before any QSslSocket/QNAM use: the
