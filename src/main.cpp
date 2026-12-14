@@ -1,12 +1,14 @@
 // AetherGuard — a private, local-first password manager.
 //
 // Modern C++ (Qt 6.12 / QML), Wayland-native on Linux, single encrypted
-// vault file, bundled-and-managed Syncthing for device-to-device sync of
-// the encrypted file. No telemetry, no accounts, no network calls except
-// the loopback Syncthing API (and Syncthing's own peer traffic once the
-// user pairs devices).
+// vault file, and a built-in peer-to-peer sync engine (VaultSyncEngine)
+// for device-to-device sync of the encrypted file via LAN discovery,
+// Syncthing's public global-discovery servers, and Syncthing relays —
+// all inside this process, no external sync binary. No telemetry, no
+// accounts; network traffic is only ever to paired devices (directly,
+// or ciphertext-only through relays).
 
-#include "SyncthingManager.h"
+#include "VaultSyncEngine.h"
 #include "VaultManager.h"
 
 #include <cstdio>
@@ -24,6 +26,7 @@
 #include <QQmlError>
 #include <QQuickWindow>
 #include <QSettings>
+#include <QSslSocket>
 #include <QTimer>
 #include <QStandardPaths>
 
@@ -85,6 +88,14 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationVersion(QStringLiteral("1.0.0"));
     QGuiApplication::setQuitOnLastWindowClosed(false);
 
+    // Force the OpenSSL TLS backend before any QSslSocket/QNAM use: the
+    // default Schannel backend on Windows has weak/no client-certificate
+    // support via QSslConfiguration, which breaks global-discovery
+    // announces (server replies 403 "no certificate presented") and
+    // peer certificate pinning. No-op where OpenSSL is unavailable.
+    if (QSslSocket::availableBackends().contains(QStringLiteral("openssl")))
+        QSslSocket::setActiveBackend(QStringLiteral("openssl"));
+
     // Wayland: Qt picks the wayland platform plugin automatically when
     // WAYLAND_DISPLAY is set (honours QT_QPA_PLATFORM overrides). Nothing
     // X11-specific is used anywhere — no global hotkeys, no synthetic
@@ -97,8 +108,9 @@ int main(int argc, char *argv[])
     parser.addVersionOption();
     QCommandLineOption openVaultOption(
         QStringLiteral("open"), QStringLiteral("Open this vault file"), QStringLiteral("path"));
-    QCommandLineOption noSyncOption(QStringLiteral("no-syncthing"),
-                                    QStringLiteral("Do not start the bundled Syncthing"));
+    QCommandLineOption noSyncOption(
+        QStringList{QStringLiteral("no-sync"), QStringLiteral("no-syncthing")},
+        QStringLiteral("Do not start the built-in sync engine"));
     parser.addOption(openVaultOption);
     parser.addOption(noSyncOption);
     parser.addPositionalArgument(QStringLiteral("vault"),
@@ -127,7 +139,7 @@ int main(int argc, char *argv[])
     }
 
     VaultManager vault;
-    SyncthingManager syncthing;
+    VaultSyncEngine syncEngine;
 
     QQmlApplicationEngine engine;
     // Deployed layouts (windeployqt / linuxdeploy) put QML modules in a
@@ -135,8 +147,8 @@ int main(int argc, char *argv[])
     // qt.conf's QmlImports; add it explicitly when present.
     engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
     engine.rootContext()->setContextProperty(QStringLiteral("vaultManager"), &vault);
-    engine.rootContext()->setContextProperty(QStringLiteral("syncthingManager"),
-                                             &syncthing);
+    engine.rootContext()->setContextProperty(QStringLiteral("syncManager"),
+                                             &syncEngine);
 
     const auto initialVault = parser.isSet(openVaultOption)
                                   ? parser.value(openVaultOption)
@@ -200,25 +212,23 @@ int main(int argc, char *argv[])
     tray.show(); // no-op on desktops without a StatusNotifier host
 #endif
 
-    // Vault <-> Syncthing wiring.
+    // Vault <-> sync engine wiring.
     QObject::connect(&vault, &VaultManager::vaultPathChanged, [&] {
         if (!vault.vaultPath().isEmpty()) {
             const QString dir =
                 QFileInfo(vault.vaultPath()).absolutePath();
-            syncthing.setVaultDirectory(dir);
+            syncEngine.setVaultPath(vault.vaultPath());
         }
     });
-    QObject::connect(&vault, &VaultManager::vaultSaved, [&syncthing](const QString &) {
-        syncthing.scanNow();
+    QObject::connect(&vault, &VaultManager::vaultSaved, [&syncEngine](const QString &) {
+        syncEngine.connectNow();
     });
     if (!vault.vaultPath().isEmpty())
-        syncthing.setVaultDirectory(QFileInfo(vault.vaultPath()).absolutePath());
+        syncEngine.setVaultPath(vault.vaultPath());
 
-    // Start bundled Syncthing in the background (non-blocking for the UI;
-    // generation of its config happens off the lock screen's critical path
-    // is acceptable: it takes well under a second).
-    if (syncthing.syncEnabled() && !parser.isSet(noSyncOption))
-        syncthing.startService();
+    // Start the built-in sync engine (in-process; no daemon to spawn).
+    if (syncEngine.syncEnabled() && !parser.isSet(noSyncOption))
+        syncEngine.startEngine();
 
 #ifdef AETHERGUARD_SMOKE
     // QA-only driver (compile with -DAETHERGUARD_SMOKE=ON): screenshots the
@@ -235,7 +245,6 @@ int main(int argc, char *argv[])
             QTimer::singleShot(800, &app, [win, file] {
                 if (win) {
                     const QImage img = win->grabWindow();
-                             img.height(), img.isNull());
                     img.save(file);
                 }
             });
@@ -275,6 +284,6 @@ int main(int argc, char *argv[])
     const int rc = app.exec();
 
     vault.flushSave();
-    syncthing.stopService();
+    syncEngine.stopEngine();
     return rc;
 }

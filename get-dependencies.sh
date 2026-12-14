@@ -17,7 +17,6 @@ pacman -Syu --noconfirm \
 	qt6-declarative \
 	qt6-wayland \
 	qt6-tools \
-	syncthing \
 	xorg-server-xvfb
 
 echo "Installing debloated packages..."

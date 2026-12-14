@@ -128,16 +128,16 @@ Item {
                         Rectangle {
                             width: 8; height: 8; radius: 4
                             anchors.verticalCenter: parent.verticalCenter
-                            color: syncthingManager.running ? Theme.success
-                                  : (syncthingManager.available ? Theme.warning : Theme.danger)
+                            color: syncManager.running ? Theme.success
+                                  : (syncManager.available ? Theme.warning : Theme.danger)
                             Behavior on color { ColorAnimation { duration: Theme.dur(200) } }
                         }
                         Text {
                             id: syncText
                             anchors.verticalCenter: parent.verticalCenter
-                            text: !syncthingManager.available ? qsTr("Sync unavailable")
-                                  : !syncthingManager.syncEnabled ? qsTr("Sync off")
-                                  : syncthingManager.running ? qsTr("Syncthing on")
+                            text: !syncManager.available ? qsTr("Sync unavailable")
+                                  : !syncManager.syncEnabled ? qsTr("Sync off")
+                                  : syncManager.running ? qsTr("Sync on")
                                   : qsTr("Syncthing…")
                             color: Theme.textSub
                             font.pixelSize: 12

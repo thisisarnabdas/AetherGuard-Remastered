@@ -16,6 +16,7 @@ Item {
     property bool showSecret: false
     property bool mono: false
     signal accepted()
+    signal editingFinished()
 
     implicitWidth: 280
     implicitHeight: labelText.text !== "" ? 62 : 42
@@ -65,6 +66,7 @@ Item {
                     selectByMouse: true
                     clip: true
                     onAccepted: root.accepted()
+                    onEditingFinished: root.editingFinished()
 
                     Text {
                         visible: input.text === "" && !input.activeFocus

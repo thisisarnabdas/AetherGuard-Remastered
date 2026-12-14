@@ -2,10 +2,18 @@
 #include "PasswordGenerator.h"
 #include "Totp.h"
 #include "Vault.h"
+#include "VaultSyncEngine.h"
 
+#include <QEventLoop>
 #include <QFile>
 #include <QRegularExpression>
+#include <QSslConfiguration>
+#include <QSslKey>
+#include <QSslServer>
+#include <QSslSocket>
+#include <QTcpServer>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 using namespace ag;
@@ -28,6 +36,10 @@ private slots:
     void vaultChangePassword();
     void vaultKeepsLongAndUnicodePasswords();
     void vaultCreateWithLeadingSlashPath();
+    void syncDeviceIdFormat();
+    void syncDecisionTable();
+    void syncLoopbackTransfer();
+    void tlsClientCertPresented();
 };
 
 namespace {
@@ -312,6 +324,199 @@ void TstAetherGuard::vaultCreateWithLeadingSlashPath()
     QCOMPARE(again.data.entries.size(), 2);
     QCOMPARE(toString(again.data.entries.at(0).password),
              QStringLiteral("correct horse battery staple!"));
+}
+
+void TstAetherGuard::syncDeviceIdFormat()
+{
+    // Real-world constant: the public Syncthing discovery server's Device
+    // ID must round-trip through hash <-> canonical form exactly.
+    const QString discoveryId =
+        QStringLiteral("LYXKCHX-VI3NYZR-ALCJBHF-WMZYSPK-QG6QJA3-MPFYMSO-U56GTUK-NA2MIAW");
+    const QByteArray hash = hashFromDeviceId(discoveryId);
+    QCOMPARE(hash.size(), 32);
+    QCOMPARE(deviceIdFromHash(hash), discoveryId);
+
+    const QByteArray derSrc = QByteArrayLiteral("some certificate der bytes");
+    const QByteArray h = sha256({reinterpret_cast<const uint8_t *>(derSrc.constData()),
+                                 size_t(derSrc.size())});
+    const QString id = deviceIdFromHash(h);
+    QVERIFY(QRegularExpression(QStringLiteral("^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$"))
+                .match(id)
+                .hasMatch());
+    QCOMPARE(hashFromDeviceId(id), h);
+    QCOMPARE(deviceIdFromCertDer(QByteArrayLiteral("x")),
+             deviceIdFromCertDer(QByteArrayLiteral("x")));
+    QVERIFY(deviceIdFromCertDer(QByteArrayLiteral("x"))
+            != deviceIdFromCertDer(QByteArrayLiteral("y")));
+    QVERIFY(hashFromDeviceId(QStringLiteral("not a device id!!")).isEmpty());
+}
+
+void TstAetherGuard::syncDecisionTable()
+{
+    const QByteArray h1(32, '\x01'), h2(32, '\x02'), h3(32, '\x03');
+    auto idx = [](const QByteArray &h, qint64 mtime) {
+        SyncIndex i;
+        i.sha256 = h;
+        i.size = h.isEmpty() ? 0 : 100;
+        i.mtimeSecs = mtime;
+        return i;
+    };
+    // identical -> in sync
+    QCOMPARE(decideSync(idx(h1, 10), idx(h1, 10), h1), SyncDecision::InSync);
+    // peer changed only
+    QCOMPARE(decideSync(idx(h1, 10), idx(h2, 20), h1), SyncDecision::Pull);
+    // local changed only
+    QCOMPARE(decideSync(idx(h2, 20), idx(h1, 10), h1), SyncDecision::Push);
+    // both diverged: newer wins, flagged as conflict
+    QCOMPARE(decideSync(idx(h2, 30), idx(h3, 20), h1), SyncDecision::ConflictPush);
+    QCOMPARE(decideSync(idx(h2, 20), idx(h3, 30), h1), SyncDecision::ConflictPull);
+    // no baseline yet: newer wins
+    QCOMPARE(decideSync(idx(h2, 30), idx(h3, 20), {}), SyncDecision::ConflictPush);
+    QCOMPARE(decideSync(idx(h2, 20), idx(h3, 30), {}), SyncDecision::ConflictPull);
+    // empty sides
+    QCOMPARE(decideSync(idx({}, 0), idx(h1, 5), h1), SyncDecision::Pull);
+    QCOMPARE(decideSync(idx(h1, 5), idx({}, 0), h1), SyncDecision::Push);
+    QCOMPARE(decideSync(idx({}, 0), idx({}, 0), {}), SyncDecision::InSync);
+}
+
+namespace {
+int freePort()
+{
+    QTcpServer s;
+    s.listen(QHostAddress::LocalHost, 0);
+    const int p = int(s.serverPort());
+    s.close();
+    return p;
+}
+bool waitFor(const std::function<bool()> &cond, int timeoutMs = 15000)
+{
+    QEventLoop loop;
+    QTimer timer;
+    timer.setInterval(100);
+    int elapsed = 0;
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&] {
+        if (cond()) {
+            loop.quit();
+            return;
+        }
+        elapsed += 100;
+        if (elapsed >= timeoutMs)
+            loop.quit();
+    });
+    timer.start();
+    loop.exec();
+    return cond();
+}
+bool writeFile(const QString &path, const QByteArray &data)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    return f.write(data) == data.size();
+}
+QByteArray readFile(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return f.readAll();
+}
+} // namespace
+
+void TstAetherGuard::syncLoopbackTransfer()
+{
+    QTemporaryDir dirA, dirB;
+    QVERIFY(dirA.isValid() && dirB.isValid());
+    const QString fileA = dirA.filePath(QStringLiteral("vault.agvault"));
+    const QString fileB = dirB.filePath(QStringLiteral("vault.agvault"));
+
+    VaultSyncEngine a(nullptr, dirA.filePath(QStringLiteral("id")), freePort());
+    VaultSyncEngine b(nullptr, dirB.filePath(QStringLiteral("id")), freePort());
+    a.setInternetDiscovery(false);
+    b.setInternetDiscovery(false);
+    QVERIFY(!a.deviceId().isEmpty() && a.deviceId() != b.deviceId());
+
+    const QByteArray v1 = QByteArrayLiteral("VAULT-CONTENT-v1-") + QByteArray(5000, 'A');
+    QVERIFY(writeFile(fileA, v1));
+
+    a.addDevice(b.deviceId(), QStringLiteral("B"));
+    b.addDevice(a.deviceId(), QStringLiteral("A"));
+    a.setVaultPath(fileA);
+    b.setVaultPath(fileB);
+
+    a.startEngine();
+    b.startEngine();
+
+    QVERIFY(waitFor([&] { return readFile(fileB) == v1; }));
+    QCOMPARE(readFile(fileB), v1);
+
+    // Second generation propagates too (local change announce path).
+    const QByteArray v2 = QByteArrayLiteral("VAULT-CONTENT-v2-") + QByteArray(7000, 'B');
+    QVERIFY(writeFile(fileA, v2));
+    QVERIFY(waitFor([&] { return readFile(fileB) == v2; }));
+    QCOMPARE(readFile(fileB), v2);
+
+    a.stopEngine();
+    b.stopEngine();
+}
+
+void TstAetherGuard::tlsClientCertPresented()
+{
+    // Regression test for the global-discovery 403: with the OpenSSL TLS
+    // backend forced (as main.cpp does), a QSslSocket configured with our
+    // Botan-generated cert+key must actually present the client cert.
+    if (QSslSocket::availableBackends().contains(QStringLiteral("openssl")))
+        QSslSocket::setActiveBackend(QStringLiteral("openssl"));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    VaultSyncEngine engine(nullptr, dir.filePath(QStringLiteral("id")), freePort());
+    const QString certPath = dir.filePath(QStringLiteral("id/cert.pem"));
+    const QString keyPath = dir.filePath(QStringLiteral("id/key.pem"));
+    const QByteArray certPem = readFile(certPath);
+    const QByteArray keyPem = readFile(keyPath);
+    QVERIFY(!certPem.isEmpty() && !keyPem.isEmpty());
+
+    QSslConfiguration serverCfg;
+    serverCfg.setProtocol(QSsl::TlsV1_2OrLater);
+    serverCfg.setPeerVerifyMode(QSslSocket::QueryPeer);
+    serverCfg.setLocalCertificate(QSslCertificate::fromData(certPem).value(0));
+    serverCfg.setPrivateKey(QSslKey(keyPem, QSsl::Ec, QSsl::Pem, QSsl::PrivateKey));
+
+    QSslServer server;
+    server.setSslConfiguration(serverCfg);
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const quint16 port = quint16(server.serverPort());
+
+    bool sawEncrypted = false;
+    bool sawClientCert = false;
+    QEventLoop loop;
+    connect(&server, &QSslServer::startedEncryptionHandshake, &loop,
+            [&](QSslSocket *ssl) {
+                connect(ssl, &QSslSocket::encrypted, &loop, [&, ssl] {
+                    sawEncrypted = true;
+                    sawClientCert = !ssl->peerCertificate().isNull();
+                    loop.quit();
+                });
+            });
+    QTimer::singleShot(8000, &loop, &QEventLoop::quit);
+
+    QSslConfiguration clientCfg;
+    clientCfg.setProtocol(QSsl::TlsV1_2OrLater);
+    clientCfg.setPeerVerifyMode(QSslSocket::QueryPeer);
+    clientCfg.setLocalCertificate(QSslCertificate::fromData(certPem).value(0));
+    clientCfg.setPrivateKey(QSslKey(keyPem, QSsl::Ec, QSsl::Pem, QSsl::PrivateKey));
+    QVERIFY(!clientCfg.localCertificate().isNull());
+    QVERIFY(!clientCfg.privateKey().isNull());
+
+    QSslSocket client;
+    client.setSslConfiguration(clientCfg);
+    client.connectToHostEncrypted(QStringLiteral("127.0.0.1"), port);
+    loop.exec();
+
+    QVERIFY2(sawEncrypted, "TLS handshake did not complete");
+    QVERIFY2(sawClientCert,
+             "server saw no client certificate (Qt backend/config issue)");
 }
 
 #include "tst_aetherguard.moc"

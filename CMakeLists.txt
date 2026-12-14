@@ -50,7 +50,7 @@ add_library(aetherguard_core STATIC
     src/Vault.cpp
     src/EntryModel.cpp
     src/VaultManager.cpp
-    src/SyncthingManager.cpp
+    src/VaultSyncEngine.cpp
 )
 add_library(AetherGuard::core ALIAS aetherguard_core)
 
@@ -143,34 +143,7 @@ qt_add_qml_module(aetherguard
         assets/LICENSE.txt
 )
 
-# ---------------------------------------------------------------------------
-# Bundled Syncthing (optional at build time; fetched by packaging scripts)
-# Drop a `syncthing` / `syncthing.exe` next to the executable (or into
-# ${CMAKE_BINARY_DIR}/bundled-syncthing/) and it is deployed automatically.
-# ---------------------------------------------------------------------------
-set(SYNCTHING_BINARY "" CACHE FILEPATH "Path to a syncthing binary to bundle")
-if(NOT SYNCTHING_BINARY)
-    foreach(_st_dir IN ITEMS
-            "${CMAKE_BINARY_DIR}/bundled-syncthing"
-            "${CMAKE_CURRENT_SOURCE_DIR}/bundled-syncthing")
-        if(EXISTS "${_st_dir}/syncthing.exe")
-            set(SYNCTHING_BINARY "${_st_dir}/syncthing.exe")
-        elseif(EXISTS "${_st_dir}/syncthing")
-            set(SYNCTHING_BINARY "${_st_dir}/syncthing")
-        endif()
-    endforeach()
-endif()
-if(SYNCTHING_BINARY AND EXISTS "${SYNCTHING_BINARY}")
-    message(STATUS "Bundling Syncthing: ${SYNCTHING_BINARY}")
-    add_custom_command(TARGET aetherguard POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${SYNCTHING_BINARY}"
-                "$<TARGET_FILE_DIR:aetherguard>/$<IF:$<PLATFORM_ID:Windows>,syncthing.exe,syncthing>"
-        COMMENT "Copying bundled syncthing next to AetherGuard")
-    install(FILES "${SYNCTHING_BINARY}"
-            DESTINATION ${CMAKE_INSTALL_BINDIR}
-            RENAME $<IF:$<PLATFORM_ID:Windows>,syncthing.exe,syncthing>)
-endif()
+# Sync is built into the app (VaultSyncEngine) — no bundled daemon binary.
 
 # ---------------------------------------------------------------------------
 # Install / deploy
@@ -199,6 +172,38 @@ if(WIN32)
     endif()
     # MinGW GCC runtime (windeployqt does not deploy these). Without them
     # the exe fails to load on machines without the MSYS2 toolchain.
+    file(TO_CMAKE_PATH "${Qt6_DIR}/../../../bin" _qt_bindir)
+    get_filename_component(_qt_bindir "${_qt_bindir}" ABSOLUTE)
+    # OpenSSL TLS backend plugin (windeployqt only deploys Schannel +
+    # certonly on Windows; AetherGuard forces the OpenSSL backend at
+    # runtime for client-certificate support — see main.cpp). Its
+    # libssl/libcrypto imports are then deployed by the objdump step.
+    foreach(_tls_dir IN ITEMS
+            "${Qt6_DIR}/../../../share/qt6/plugins/tls"
+            "${Qt6_DIR}/../../../lib/qt6/plugins/tls")
+        if(EXISTS "${_tls_dir}/qopensslbackend.dll")
+            add_custom_command(TARGET aetherguard POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${_tls_dir}/qopensslbackend.dll"
+                        "$<TARGET_FILE_DIR:aetherguard>/tls/qopensslbackend.dll"
+                COMMENT "Deploying OpenSSL TLS backend plugin")
+            break()
+        endif()
+    endforeach()
+    # The OpenSSL backend dlopens libssl/libcrypto at runtime (no import
+    # table entries), so ship them explicitly — whichever version exists.
+    foreach(_ssldll IN ITEMS libssl-3-x64.dll libcrypto-3-x64.dll
+                              libssl-4-x64.dll libcrypto-4-x64.dll
+                              libssl-3.dll libcrypto-3.dll)
+        if(EXISTS "${_qt_bindir}/${_ssldll}")
+            add_custom_command(TARGET aetherguard POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${_qt_bindir}/${_ssldll}"
+                        "$<TARGET_FILE_DIR:aetherguard>/${_ssldll}"
+                COMMENT "Deploying OpenSSL runtime ${_ssldll}")
+        endif()
+    endforeach()
+
     # Recursive third-party runtime deps (zstd/icu/freetype/...) via objdump.
     file(TO_CMAKE_PATH "${Qt6_DIR}/../../../bin" _qt_bindir)
     get_filename_component(_qt_bindir "${_qt_bindir}" ABSOLUTE)

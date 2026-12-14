@@ -388,7 +388,7 @@ Popup {
                 spacing: 14
 
                 Text {
-                    text: qsTr("Device sync (Syncthing)")
+                    text: qsTr("Device sync (built-in)")
                     color: Theme.text
                     font.pixelSize: 20
                     font.weight: Font.Bold
@@ -396,7 +396,7 @@ Popup {
                 RowLayout {
                     spacing: 12
                     Text {
-                        text: syncthingManager.statusText
+                        text: syncManager.statusText
                         color: Theme.textSub
                         font.pixelSize: 13
                         Layout.fillWidth: true
@@ -406,19 +406,19 @@ Popup {
                 RowLayout {
                     spacing: 12
                     Text {
-                        text: qsTr("Enable bundled Syncthing")
+                        text: qsTr("Enable built-in sync engine")
                         color: Theme.text
                         font.pixelSize: 14
                         font.weight: Font.Medium
                         Layout.fillWidth: true
                     }
                     ToggleSwitch {
-                        checked: syncthingManager.syncEnabled
-                        onToggled: (v) => syncthingManager.syncEnabled = v
+                        checked: syncManager.syncEnabled
+                        onToggled: (v) => syncManager.syncEnabled = v
                     }
                 }
                 Text {
-                    text: qsTr("The vault file is replicated to your other devices — it stays encrypted the whole time, and Syncthing is bound to localhost with global discovery and relays disabled. Pair devices by ID from the sync panel (header pill).")
+                    text: qsTr("The vault file is replicated to your paired devices — it stays encrypted end-to-end (relays/discovery only help find paths). Pair devices by ID from the sync panel (header pill).")
                     color: Theme.textDim
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
@@ -468,14 +468,14 @@ Popup {
                     Layout.fillWidth: true
                 }
                 Text {
-                    text: qsTr("Sync: bundled Syncthing replicates only the encrypted vault file between your own devices (manual pairing, localhost API).")
+                    text: qsTr("Sync: the built-in engine replicates only the encrypted vault file between your own paired devices (LAN discovery + Syncthing public discovery/relays for internet paths).")
                     color: Theme.textSub
                     font.pixelSize: 13
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
                 }
                 Text {
-                    text: qsTr("Licensed under GPL-3.0. Original project: github.com/thisisarnabdas/AetherGuard (Arnab Das). Cryptography by Botan 3; sync by Syncthing.")
+                    text: qsTr("Licensed under GPL-3.0. Original project: github.com/thisisarnabdas/AetherGuard (Arnab Das). Cryptography by Botan 3; discovery/relays via the public Syncthing infrastructure.")
                     color: Theme.textDim
                     font.pixelSize: 12
                     wrapMode: Text.Wrap

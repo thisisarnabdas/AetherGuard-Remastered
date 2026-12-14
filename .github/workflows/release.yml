@@ -44,11 +44,6 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-nsis
-      - name: Fetch bundled Syncthing (always latest upstream release)
-        shell: pwsh
-        run: |
-          ./scripts/fetch-syncthing.ps1
-          & ./bundled-syncthing/syncthing.exe --version
       - name: Build
         shell: msys2 {0}
         run: |
