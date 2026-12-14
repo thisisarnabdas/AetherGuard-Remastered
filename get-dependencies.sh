@@ -1,0 +1,37 @@
+#!/bin/sh
+
+set -eu
+
+ARCH=$(uname -m)
+
+echo "Installing package dependencies..."
+echo "---------------------------------------------------------------"
+pacman -Syu --noconfirm \
+	base-devel \
+	botan \
+	cmake \
+	git \
+	ninja \
+	patchelf \
+	qt6-base \
+	qt6-declarative \
+	qt6-wayland \
+	qt6-tools \
+	syncthing \
+	xorg-server-xvfb
+
+echo "Installing debloated packages..."
+echo "---------------------------------------------------------------"
+get-debloated-pkgs --add-mesa --prefer-nano
+
+echo "Building AetherGuard..."
+echo "---------------------------------------------------------------"
+cmake -S . -B build -G Ninja \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build -j"$(nproc)"
+cmake --install build
+
+# Version for make-appimage.sh / the release workflow
+grep -m1 'VERSION' CMakeLists.txt | sed -n 's/.*VERSION \([0-9.]*\).*/\1/p' > ~/version
+cat ~/version

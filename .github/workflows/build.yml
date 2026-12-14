@@ -1,4 +1,4 @@
-name: Build
+name: Build (Windows)
 
 on:
   push:
@@ -10,15 +10,19 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Qt 6.12 + Botan (MSYS2 UCRT64)
+      - name: Install Qt + Botan (MSYS2 UCRT64)
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
+          update: true
           install: >-
             mingw-w64-ucrt-x86_64-qt6
-            mingw-w64-ucrt-x86_64-botan
+            mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-libbotan
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nsis
       - name: Fetch bundled Syncthing
         shell: pwsh
         run: ./scripts/fetch-syncthing.ps1
@@ -28,38 +32,9 @@ jobs:
           export PATH=/ucrt64/bin:$PATH
           cmake -S . -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/ucrt64
           cmake --build build-windows -j
-          ctest --test-dir build-windows --output-on-failure
+          QT_PLUGIN_PATH=/ucrt64/share/qt6/plugins ctest --test-dir build-windows --output-on-failure
           cd build-windows && cpack -G NSIS && cpack -G ZIP
       - uses: actions/upload-artifact@v4
         with:
           name: AetherGuard-windows
           path: build-windows/AetherGuard-*-windows-x64.*
-
-  linux-appimage:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install build deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build \
-            libbotan-3-dev libgl1-mesa-dev libwayland-dev \
-            wayland-protocols libxkbcommon-dev patchelf python3-pip
-      - name: Install Qt 6.12 (with Wayland)
-        run: |
-          pip install --break-system-packages aqtinstall
-          aqt install-qt linux desktop 6.12.0 gcc_64 -m qtwayland --outputdir "$HOME/Qt"
-          echo "CMAKE_PREFIX_PATH=$HOME/Qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
-      - name: Fetch bundled Syncthing
-        run: ./scripts/fetch-syncthing.sh
-      - name: Build + test
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j
-          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
-      - name: Package AppImage
-        run: ./scripts/build-appimage.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AetherGuard-linux-appimage
-          path: "*.AppImage"

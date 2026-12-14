@@ -74,7 +74,7 @@ to be faster, safer, and genuinely beautiful. ✨
 > ⚠️ **There is no password recovery, by design.** Pick a long passphrase (four random words works great) and keep a backup of the vault file somewhere safe. Anyone with the file *and* the password can open it — nobody else can.
 
 ### 🐧 Linux
-Build the AppImage (see [Build from source](#-build-from-source-nerds-corner)) — it runs anywhere, Wayland included. 🐧✨
+Grab **`AetherGuard-<version>-x86_64.AppImage`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases), make it executable, run it. Built with the [Anylinux-AppImages](https://github.com/pkgforge-dev/Anylinux-AppImages) system (sharun) — every library bundled, works on any distro (glibc or musl), Wayland included. 🐧✨
 
 ### Building from source (nerds corner 🤓)
 
@@ -86,16 +86,15 @@ pacman -S mingw-w64-ucrt-x86_64-qt6 mingw-w64-ucrt-x86_64-botan \
 ./scripts/build-windows.ps1     # -> installer .exe + portable .zip
 ```
 
-**Linux** (AppImage):
+**Linux** (AppImage, via [Anylinux-AppImages](https://github.com/pkgforge-dev/Anylinux-AppImages)/sharun):
+CI builds it in an Arch container — locally you need Arch (or the
+`ghcr.io/pkgforge-dev/archlinux` container) with the
+[pkgforge setup](https://github.com/pkgforge-dev/Anylinux-AppImages/blob/main/HOW-TO-MAKE-THESE.md):
 ```bash
-sudo apt install build-essential cmake ninja-build libbotan-3-dev \
-  libgl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev patchelf
-pip install aqtinstall
-aqt install-qt linux desktop 6.12.0 gcc_64 -m qtwayland --outputdir ~/Qt
-export CMAKE_PREFIX_PATH=$HOME/Qt/6.12.0/gcc_64
-./scripts/fetch-syncthing.sh
-./scripts/build-appimage.sh     # -> AetherGuard-x86_64.AppImage
+./get-dependencies.sh   # pacman deps + debloated libs + cmake build into /usr
+./make-appimage.sh      # quick-sharun bundles app + syncthing -> dist/*.AppImage
 ```
+Or simply trigger the **Anylinux-AppImage** GitHub Actions workflow.
 
 **Tests:** `ctest --test-dir build --output-on-failure` — crypto, tamper-detection, TOTP vectors, vault lifecycle (16 tests).
 

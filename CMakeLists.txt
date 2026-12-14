@@ -19,7 +19,9 @@ endif()
 # ---------------------------------------------------------------------------
 # Qt 6.12 (Wayland-capable build: qtwayland modules must be present on Linux)
 # ---------------------------------------------------------------------------
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick Network Xml Concurrent Test)
+# Built against Qt 6.12; 6.8+ is sufficient for every API used, which keeps
+# the Linux (Arch) build working on slightly older distro Qt releases.
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network Xml Concurrent Test)
 
 # ---------------------------------------------------------------------------
 # Botan 3 (pure C++ crypto: Argon2id, AES-256-GCM, CSPRNG, HMAC)
@@ -85,7 +87,7 @@ endif()
 # ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
-qt_standard_project_setup(REQUIRES 6.12)
+qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(aetherguard src/main.cpp)
 add_executable(AetherGuard::aetherguard ALIAS aetherguard)
