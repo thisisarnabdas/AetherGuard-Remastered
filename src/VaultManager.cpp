@@ -130,11 +130,14 @@ QString VaultManager::defaultVaultPath() const
     // (the user's own Syncthing) can reach the vault file directly.
     // Writing there requires All Files Access (see LockScreen prompt);
     // the folder is created here best-effort once access is granted.
-    QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    if (!dir.isEmpty()) {
-        dir += QStringLiteral("/AetherGuardSync");
-        QDir().mkpath(dir);
-        return dir + QStringLiteral("/vault.agvault");
+    {
+        QString docsDir = QStandardPaths::writableLocation(
+            QStandardPaths::DocumentsLocation);
+        if (!docsDir.isEmpty()) {
+            docsDir += QStringLiteral("/AetherGuardSync");
+            QDir().mkpath(docsDir);
+            return docsDir + QStringLiteral("/vault.agvault");
+        }
     }
     // Fall through to app-private storage if Documents is unavailable.
 #endif
