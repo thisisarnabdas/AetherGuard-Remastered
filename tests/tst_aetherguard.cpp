@@ -403,6 +403,21 @@ void TstAetherGuard::vaultTagsCommaSplit()
     QCOMPARE(vm.entryData(id2, false).value(QStringLiteral("tags")).toStringList(),
              QStringList({QStringLiteral("x"), QStringLiteral("y")}));
     vm.lock();
+
+    // Sync-friendliness: lock/unlock with no edits must not rewrite
+    // (re-encrypt) the vault file — external sync tools only see a
+    // change when the content actually changed.
+    const QString path = vm.vaultPath();
+    QFile first(path);
+    QVERIFY(first.open(QIODevice::ReadOnly));
+    const QByteArray before = first.readAll();
+    first.close();
+    vm.openVault(path, QStringLiteral("correct horse battery staple"));
+    QTRY_VERIFY_WITH_TIMEOUT(vm.unlocked(), 30000);
+    vm.lock();
+    QFile second(path);
+    QVERIFY(second.open(QIODevice::ReadOnly));
+    QCOMPARE(second.readAll(), before);
 }
 
 #include "tst_aetherguard.moc"

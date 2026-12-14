@@ -1,14 +1,11 @@
 // AetherGuard — a private, local-first password manager.
 //
 // Modern C++ (Qt 6.12 / QML), Wayland-native on Linux, single encrypted
-// vault file, and a bundled Syncthing daemon (SyncthingManager) for
-// device-to-device sync of the encrypted file. The bundled instance is
-// fully isolated from any system Syncthing: its own binary, home/config
-// and ports, loopback-only API — it only ever shares the vault folder,
-// with global discovery + relays on for seamless pairing. No telemetry,
-// no accounts; the app itself only talks to Syncthing's loopback API.
+// vault file, no accounts and no network traffic of its own. Syncing
+// the vault file between devices is left to the user's own Syncthing
+// installation (see README/docs): AetherGuard watches the vault file
+// and offers a reload when an external sync delivers a newer copy.
 
-#include "SyncthingManager.h"
 #include "VaultManager.h"
 
 #include <cstdio>
@@ -99,8 +96,7 @@ int main(int argc, char *argv[])
     QGuiApplication::setQuitOnLastWindowClosed(false);
 #endif
 
-    // No in-app TLS anymore: the bundled Syncthing handles all peer TLS
-    // itself; the app only talks to its loopback HTTP API.
+    // No in-app networking at all: no sync service, no TLS, no accounts.
 
     // Wayland: Qt picks the wayland platform plugin automatically when
     // WAYLAND_DISPLAY is set (honours QT_QPA_PLATFORM overrides). Nothing
@@ -114,11 +110,7 @@ int main(int argc, char *argv[])
     parser.addVersionOption();
     QCommandLineOption openVaultOption(
         QStringLiteral("open"), QStringLiteral("Open this vault file"), QStringLiteral("path"));
-    QCommandLineOption noSyncOption(
-        QStringList{QStringLiteral("no-sync"), QStringLiteral("no-syncthing")},
-        QStringLiteral("Do not start the bundled Syncthing"));
     parser.addOption(openVaultOption);
-    parser.addOption(noSyncOption);
     parser.addPositionalArgument(QStringLiteral("vault"),
                                  QStringLiteral("Vault file to open"));
 #if !defined(Q_OS_ANDROID)
@@ -153,7 +145,6 @@ int main(int argc, char *argv[])
 #endif
 
     VaultManager vault;
-    SyncthingManager syncthing;
 
     QQmlApplicationEngine engine;
     // Deployed layouts (windeployqt / linuxdeploy) put QML modules in a
@@ -164,8 +155,6 @@ int main(int argc, char *argv[])
     engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("vaultManager"), &vault);
-    engine.rootContext()->setContextProperty(QStringLiteral("syncManager"),
-                                             &syncthing);
 
     const auto initialVault = parser.isSet(openVaultOption)
                                   ? parser.value(openVaultOption)
@@ -229,25 +218,6 @@ int main(int argc, char *argv[])
     tray.show(); // no-op on desktops without a StatusNotifier host
 #endif
 
-    // Vault <-> Syncthing wiring.
-    QObject::connect(&vault, &VaultManager::vaultPathChanged, [&] {
-        if (!vault.vaultPath().isEmpty()) {
-            const QString dir =
-                QFileInfo(vault.vaultPath()).absolutePath();
-            syncthing.setVaultDirectory(dir);
-        }
-    });
-    QObject::connect(&vault, &VaultManager::vaultSaved, [&syncthing](const QString &) {
-        syncthing.scanNow();
-    });
-    if (!vault.vaultPath().isEmpty())
-        syncthing.setVaultDirectory(QFileInfo(vault.vaultPath()).absolutePath());
-
-    // Start the bundled Syncthing (non-blocking for the UI; first-run
-    // config generation is quick).
-    if (syncthing.syncEnabled() && !parser.isSet(noSyncOption))
-        syncthing.startService();
-
 #if defined(AETHERGUARD_SMOKE) && !defined(Q_OS_ANDROID)
     // QA-only driver (compile with -DAETHERGUARD_SMOKE=ON): screenshots the
     // lock and vault screens offscreen. Enable via env AETHERGUARD_SMOKE_DIR.
@@ -302,6 +272,5 @@ int main(int argc, char *argv[])
     const int rc = app.exec();
 
     vault.flushSave();
-    syncthing.stopService();
     return rc;
 }

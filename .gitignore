@@ -3,9 +3,6 @@ build/
 build-*/
 cmake-build-*/
 
-# Bundled Syncthing binary (fetched by scripts/fetch-syncthing.*)
-bundled-syncthing/
-
 # Android (local toolchains / signing material — never commit)
 vcpkg_installed/
 *.apk

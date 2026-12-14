@@ -41,7 +41,6 @@ Popup {
                     { key: "security", label: qsTr("Security") },
                     { key: "appearance", label: qsTr("Appearance") },
                     { key: "vault", label: qsTr("Vault") },
-                    { key: "sync", label: qsTr("Sync") },
                     { key: "about", label: qsTr("About") }
                 ]
                 Rectangle {
@@ -98,8 +97,7 @@ Popup {
                         { key: "security", label: qsTr("Security") },
                         { key: "appearance", label: qsTr("Appearance") },
                         { key: "vault", label: qsTr("Vault") },
-                        { key: "sync", label: qsTr("Sync") },
-                        { key: "about", label: qsTr("About") }
+                            { key: "about", label: qsTr("About") }
                     ]
                     Rectangle {
                         required property var modelData
@@ -446,60 +444,30 @@ Popup {
                         onClicked: exportDialog.open()
                     }
                 }
-                Item { Layout.fillHeight: true }
-            }
-            }
 
-            // ---------- Sync ----------
-            Flickable {
-                visible: root.tab === "sync"
-                anchors.fill: parent
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                contentHeight: syncCol.implicitHeight + 48
-            ColumnLayout {
-                id: syncCol
-                x: root.compact ? 12 : 24
-                y: 24
-                width: parent.width - (root.compact ? 24 : 48)
-                spacing: 14
-
-                Text {
-                    text: qsTr("Device sync (bundled Syncthing)")
-                    color: Theme.text
-                    font.pixelSize: 20
-                    font.weight: Font.Bold
-                }
                 RowLayout {
-                    spacing: 12
-                    Text {
-                        text: syncManager.statusText
-                        color: Theme.textSub
-                        font.pixelSize: 13
+                    spacing: 10
+                    ColumnLayout {
+                        spacing: 2
                         Layout.fillWidth: true
-                        wrapMode: Text.Wrap
+                        Text {
+                            text: qsTr("Export a copy of the vault file")
+                            color: Theme.text
+                            font.pixelSize: 14
+                            font.weight: Font.Medium
+                        }
+                        Text {
+                            text: qsTr("An encrypted .agvault copy for backup or transfer (on Android this is how the vault leaves private storage).")
+                            color: Theme.textDim
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
                     }
-                }
-                RowLayout {
-                    spacing: 12
-                    Text {
-                        text: qsTr("Enable bundled Syncthing sync")
-                        color: Theme.text
-                        font.pixelSize: 14
-                        font.weight: Font.Medium
-                        Layout.fillWidth: true
+                    AppButton {
+                        label: qsTr("Export…")
+                        variant: "ghost"
+                        onClicked: vaultCopyDialog.open()
                     }
-                    ToggleSwitch {
-                        checked: syncManager.syncEnabled
-                        onToggled: (v) => syncManager.syncEnabled = v
-                    }
-                }
-                Text {
-                    text: qsTr("The vault file is replicated to your paired devices — it stays encrypted end-to-end (relays/discovery only help find paths). Pair devices by ID from the sync panel (header pill).")
-                    color: Theme.textDim
-                    font.pixelSize: 12
-                    wrapMode: Text.Wrap
-                    Layout.fillWidth: true
                 }
                 Item { Layout.fillHeight: true }
             }
@@ -553,14 +521,14 @@ Popup {
                     Layout.fillWidth: true
                 }
                 Text {
-                    text: qsTr("Sync: a bundled, isolated Syncthing instance (own binary, config and ports — never your system Syncthing) replicates only the encrypted vault folder between your paired devices, with global discovery + relays on for seamless pairing anywhere.")
+                    text: qsTr("Sync: none built in. The vault is a single encrypted file; replicate it with your own Syncthing installation if you wish.")
                     color: Theme.textSub
                     font.pixelSize: 13
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
                 }
                 Text {
-                    text: qsTr("Licensed under GPL-3.0. Original project: github.com/thisisarnabdas/AetherGuard (Arnab Das). Cryptography by Botan 3; discovery/relays via the public Syncthing infrastructure.")
+                    text: qsTr("Licensed under GPL-3.0. Original project: github.com/thisisarnabdas/AetherGuard (Arnab Das). Cryptography by Botan 3.")
                     color: Theme.textDim
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
@@ -589,6 +557,26 @@ Popup {
         id: exportConfirm
         titleText: qsTr("Exported — keep it safe")
         bodyText: qsTr("The CSV contains your passwords in plaintext. Encrypt or delete it as soon as you have used it.")
+        confirmText: qsTr("Understood")
+        danger: false
+    }
+
+    FileDialog {
+        id: vaultCopyDialog
+        title: qsTr("Export a copy of the vault file")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "agvault"
+        nameFilters: [qsTr("AetherGuard vault (*.agvault)")]
+        onAccepted: {
+            if (vaultManager.exportVaultCopy(selectedFile))
+                vaultCopyConfirm.open();
+        }
+    }
+
+    ConfirmDialog {
+        id: vaultCopyConfirm
+        titleText: qsTr("Vault copy exported")
+        bodyText: qsTr("This is an encrypted copy of your vault file (same master password). Keep it somewhere safe.")
         confirmText: qsTr("Understood")
         danger: false
     }

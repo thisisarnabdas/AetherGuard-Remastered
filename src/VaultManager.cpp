@@ -308,6 +308,7 @@ void VaultManager::startAsync(Op op, std::function<OpenedVault()> work,
                     wipe(m_masterPassword);
                     m_masterPassword = std::move(m_pendingPassword);
                     m_data.revision = opened.data.revision;
+                    m_dirty = false; // changeVaultPassword already rewrote the file
                     m_lastFileHash = vaultFileFingerprint(m_vaultPath);
                     setStatus(tr("Master password changed"));
                     emit vaultSaved(m_vaultPath);
@@ -354,6 +355,7 @@ void VaultManager::applyOpened(OpenedVault &&opened, const QString &path,
 
     const bool wasUnlocked = m_unlocked;
     m_unlocked = true;
+    m_dirty = false; // just (re)loaded from disk: on-disk copy is current
     m_externalChange = false;
     emit externalChangePendingChanged();
     emit vaultPathChanged();
@@ -480,6 +482,7 @@ void VaultManager::lock()
     wipe(m_pendingPassword);
     m_header = VaultHeader{};
     m_unlocked = false;
+    m_dirty = false;
     m_externalChange = false;
     emit externalChangePendingChanged();
     emit unlockedChanged();
@@ -493,6 +496,11 @@ void VaultManager::lock()
 
 void VaultManager::markDirty()
 {
+    // Set before the (debounced) save runs. saveNow() skips the rewrite
+    // entirely when nothing changed, so merely locking/exiting does not
+    // re-encrypt and churn the file — keeps the vault file stable for
+    // external sync tools (mtime/size only move on real edits).
+    m_dirty = true;
     emit entriesChanged();
     if (m_unlocked)
         m_saveTimer.start();
@@ -503,11 +511,14 @@ bool VaultManager::saveNow()
     if (!m_unlocked || m_vaultPath.isEmpty() || m_vaultKey.empty())
         return false;
     m_saveTimer.stop();
+    if (!m_dirty)
+        return true; // on-disk copy is already current; don't rewrite it
     try {
         m_data.revision += 1;
         (void)saveVaultFile(m_vaultPath, m_data, m_header, m_vaultKey);
+        m_dirty = false;
         // Fingerprint of what is now on disk, so the watcher ignores our
-        // own write but notices Syncthing deliveries.
+        // own write but notices external (e.g. Syncthing) deliveries.
         m_lastFileHash = vaultFileFingerprint(m_vaultPath);
         installWatcher();
         emit vaultSaved(m_vaultPath);
@@ -1014,6 +1025,18 @@ bool VaultManager::exportCsv(const QUrl &fileUrl)
         out += row.join(QLatin1Char(',')) + QLatin1Char('\n');
     }
     return platform::writeFileToUrl(fileUrl, out.toUtf8());
+}
+
+bool VaultManager::exportVaultCopy(const QUrl &fileUrl)
+{
+    if (m_vaultPath.isEmpty())
+        return false;
+    if (m_unlocked)
+        saveNow(); // fold in any debounced edits before copying
+    QFile f(m_vaultPath);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    return platform::writeFileToUrl(fileUrl, f.readAll());
 }
 
 QStringList VaultManager::recentVaults()

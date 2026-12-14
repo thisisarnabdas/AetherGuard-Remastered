@@ -161,43 +161,6 @@ Item {
                     }
                 }
 
-                // Sync status pill
-                Rectangle {
-                    width: syncText.implicitWidth + 34
-                    height: 34
-                    radius: 17
-                    color: Theme.surface2
-                    border.width: 1
-                    border.color: Theme.borderSoft
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 7
-                        Rectangle {
-                            width: 8; height: 8; radius: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: syncManager.running ? Theme.success
-                                  : (syncManager.available ? Theme.warning : Theme.danger)
-                            Behavior on color { ColorAnimation { duration: Theme.dur(200) } }
-                        }
-                        Text {
-                            id: syncText
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: !syncManager.available ? qsTr("Sync unavailable")
-                                  : !syncManager.syncEnabled ? qsTr("Sync off")
-                                  : syncManager.running ? qsTr("Sync on")
-                                  : qsTr("Syncthing…")
-                            color: Theme.textSub
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                        }
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: syncPanel.open()
-                    }
-                }
-
                 AppButton {
                     visible: !root.compact
                     label: qsTr("Generator")
@@ -854,11 +817,6 @@ Item {
     GeneratorPopup {
         id: standaloneGenerator
         forEntry: false
-    }
-
-    SyncPanel {
-        id: syncPanel
-        height: root.height
     }
 
     SettingsDialog {

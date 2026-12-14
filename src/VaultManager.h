@@ -151,6 +151,11 @@ public:
     // --- Export -------------------------------------------------------------------
     // Plaintext CSV export — QML must confirm with the user first.
     Q_INVOKABLE bool exportCsv(const QUrl &fileUrl);
+    // Writes an encrypted copy of the current vault file to a picked
+    // destination (local path or Android SAF content:// URI) — for
+    // backup/transfer, including Android builds where the live vault
+    // sits in app-private storage other apps cannot read.
+    Q_INVOKABLE bool exportVaultCopy(const QUrl &fileUrl);
 
     // --- Recent vaults (paths only) ---------------------------------------------
     Q_INVOKABLE QStringList recentVaults();
@@ -213,6 +218,7 @@ private:
     bool m_unlocked = false;
     bool m_busy = false;
     bool m_externalChange = false;
+    bool m_dirty = false; // in-memory data differs from the file on disk
     QString m_error;
     QString m_status;
 

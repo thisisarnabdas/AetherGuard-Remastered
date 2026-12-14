@@ -1,20 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AetherGuard Android manifest (Qt 6, org.qtproject.qt.android.bindings.QtActivity).
-     Permissions are all "normal" (install-time, no runtime prompts):
-       INTERNET                 - sync discovery/relays + peer sync sockets
-       ACCESS_NETWORK_STATE     - interface/broadcast discovery for sync
-       ACCESS_WIFI_STATE        - LAN discovery beacons on Wi-Fi
-       CHANGE_WIFI_MULTICAST_STATE - required to receive/send LAN beacons
-     There are deliberately NO storage permissions: vaults live in
-     app-private storage and every external file (open/import vault,
-     attachments, CSV export) goes through the system Storage Access
-     Framework picker, which grants per-document access. -->
+     The app requests NO permissions at all: it makes no network
+     connections and has no sync service. Vaults live in app-private
+     storage and every external file (open/import vault, attachments,
+     exports) goes through the system Storage Access Framework picker,
+     which grants per-document access without any permission. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:label="AetherGuard"

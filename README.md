@@ -51,9 +51,8 @@ to be faster, safer, and genuinely beautiful. ✨
 - ⏱️ **Live TOTP codes** (the 6-digit codes from your authenticator app) with countdown bar — paste a Base32 secret or an `otpauth://` link and you're done
 
 ### 🔄 Sync — without the cloud
-- 📡 **Bundled isolated Syncthing** — AetherGuard ships its own Syncthing daemon (own binary, config folder, keys and ports inside app-data). It **only ever syncs your encrypted vault folder between your own AetherGuard apps**, and never touches a system Syncthing (SyncTrayzor etc. keeps working independently, side by side)
-- 🌍 **Seamless internet sync** — global discovery and relays are on: devices find each other on your network, anywhere on the internet, or through encrypted relays when both ends are behind NAT. Just exchange Device IDs both ways — the vault folder is then shared/accepted automatically. No port forwarding, no manual addresses
-- 💾 **Atomic saves + conflict safety** — the vault file is never half-written, even if your laptop dies mid-save; incoming changes from another device reload cleanly or keep a `.conflict-…` copy instead of silently overwriting anything
+- 📡 **No built-in sync** — the vault is a single encrypted file with no daemon attached; replicate it with your own [Syncthing](https://syncthing.net) installation if you want multi-device access
+- 💾 **Atomic saves + external-change reload** — the vault file is never half-written, even if your laptop dies mid-save; when an external sync delivers a newer copy, AetherGuard notices and offers a one-click reload instead of silently overwriting anything
 
 ### ⚙️ Polish
 - 🎨 Animated dark-violet interface (toggle animations off if you like it snappy-still)
@@ -77,7 +76,7 @@ to be faster, safer, and genuinely beautiful. ✨
 Grab **`AetherGuard-<version>-x86_64.AppImage`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases), make it executable, run it. Built with the [Anylinux-AppImages](https://github.com/pkgforge-dev/Anylinux-AppImages) system (sharun) — every library bundled, works on any distro (glibc or musl), Wayland included. 🐧✨
 
 ### 🤖 Android
-Grab **`AetherGuard-<version>-android-arm64-v8a.apk`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases) and sideload it. Your vault lives in AetherGuard's private app storage; pick an existing `.agvault` on the lock screen to import it, then pair with your other devices by Device ID to sync. Full details + source build instructions: [docs/android.md](docs/android.md). 📱
+Grab **`AetherGuard-<version>-android-arm64-v8a.apk`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases) and sideload it. Your vault lives in AetherGuard's private app storage; pick an existing `.agvault` on the lock screen to import it. Full details + source build instructions: [docs/android.md](docs/android.md). 📱
 
 ### Building from source (nerds corner 🤓)
 
@@ -112,13 +111,13 @@ Or simply trigger the **Release (Windows + Linux + Android)** GitHub Actions wor
 
 ## 🔄 Sync between your devices
 
-1. Open your vault on **Device A** → click the **sync pill** in the header.
-2. **Copy ID**, then on **Device B** paste A's ID under *Add a device* — and do the reverse on A.
-3. Discovery finds the path automatically (same network, or internet via global discovery servers/relays), and the vault folder is shared/accepted automatically once paired. Edit on one device, it appears on the other (hit **Reload** in the yellow banner if AetherGuard is open).
-
-That's the whole setup. 🔁 The thing being synced is always the **encrypted** `.agvault` file — even someone who intercepts the sync (or a relay) gets gibberish.
-
-> 🔒 **Isolation guarantee:** sync runs a *bundled* Syncthing daemon that is completely independent of any system Syncthing — its own binary shipped with the app, its own private home/config/keys inside AetherGuard's app-data folder, its own GUI (loopback-only, random port + API key) and listen ports. The **only** folder it ever shares is your vault folder, and only with your paired AetherGuard devices. Your existing Syncthing/SyncTrayzor setup is never read or modified and keeps working independently, side by side.
+There is none built in — by design. The vault is one encrypted file;
+replicate it between devices with your own [Syncthing](https://syncthing.net)
+installation (share the vault's folder; on Android, export a vault copy to a
+shared folder from Settings → Vault, and import updated copies via the
+lock-screen picker). When a newer copy of the vault file arrives, AetherGuard
+shows a **Reload** banner. That's all — no daemon, no accounts, no network
+traffic from the app itself.
 
 ---
 
@@ -126,7 +125,7 @@ That's the whole setup. 🔁 The thing being synced is always the **encrypted** 
 
 - **Your master password never leaves your machine** and is never stored. It unlocks a random key that encrypts the vault with **AES-256-GCM** (the same class of cipher banks and Signal use), itself protected by **Argon2id** — a deliberately slow, memory-hard KDF that makes brute-forcing painful.
 - **Tamper-evident:** change even one byte of the vault file and it refuses to open.
-- **No telemetry, no analytics, no accounts.** AetherGuard itself never phones home and never auto-updates the bundled binary (crash reporting is disabled too). The only network traffic is the bundled Syncthing talking to *your* devices — plus announcing your Device ID to public discovery servers so they can find each other (the same metadata stock Syncthing exposes by default; turn sync off in the sync panel to disable it entirely).
+- **No telemetry, no analytics, no accounts, no phone-home.** AetherGuard itself makes no network connections at all — sync (if you want it) is your own Syncthing's business, configured by you.
 - **Secrets in memory are wiped** when you lock, core dumps are disabled, and nothing sensitive is ever written to logs.
 - The original Python AetherGuard encrypted entries with a **hard-coded AES key committed to GitHub** — treat any password ever stored in the old app as compromised and rotate it. The Remastered vault format is incompatible on purpose. 🧹
 
@@ -135,7 +134,7 @@ That's the whole setup. 🔁 The thing being synced is always the **encrypted** 
 ## ❓ FAQ
 
 **Is my data really only on my devices?**
-Yes. One encrypted file. Back it up like any important file (two copies, different places). Sync is optional and peer-to-peer via the bundled, isolated Syncthing.
+Yes. One encrypted file. Back it up like any important file (two copies, different places). Sync is optional: replicate the file with your own Syncthing installation (see the Sync section) — AetherGuard itself has no sync service.
 
 **What if I forget my master password?**
 It's gone — that's the price of nobody (including us) being able to reset it for you. Choose a memorable passphrase and store a recovery copy of the vault file somewhere safe.
@@ -144,7 +143,7 @@ It's gone — that's the price of nobody (including us) being able to reset it f
 Yes — the Android APK is the same Qt/QML app: same vault format, same sync, touch layout, system file picker for importing/exporting vaults and attachments, private app storage for the vault. See [docs/android.md](docs/android.md) for the details (including that sync runs while the app is in the foreground, as Android requires).
 
 **I already have Syncthing/SyncTrayzor installed. Will they conflict?**
-No. AetherGuard bundles its own Syncthing instance with a separate home folder, keys and ports (see isolation note above) — the two run side by side without ever touching each other's config, folders or devices.
+No conflict at all: AetherGuard has no sync daemon and doesn't touch Syncthing in any way. Just use your existing Syncthing to sync the vault folder (see the Sync section) — that's the recommended setup.
 
 **Why Wayland-native but no auto-type/global hotkeys?**
 Wayland deliberately forbids synthetic keystrokes and global shortcuts for security — so we don't fake them with XWayland hacks. Copy/paste + `Ctrl+L/N/F` cover the workflow natively.
@@ -157,7 +156,7 @@ No — but it's inspired by the same philosophy (local encrypted vault, groups, 
 ## 🙏 Credits & license
 
 - **Original AetherGuard** by [Arnab Das](https://github.com/thisisarnabdas) — the Flask/Python app this is a from-scratch remake of.
-- **Remastered** — modern C++ (Qt 6.12, QML), crypto by [Botan 3](https://botan.randombit.net/) (BSD-2), sync via a bundled, isolated [Syncthing](https://syncthing.net/) instance (global discovery + relays on).
+- **Remastered** — modern C++ (Qt 6.12, QML), crypto by [Botan 3](https://botan.randombit.net/) (BSD-2), no sync service of its own (replicate the vault file with your own [Syncthing](https://syncthing.net) if desired).
 - License: **GPL-3.0** — see [LICENSE](LICENSE) / `assets/LICENSE.txt`. Fork it, audit it, ship it. Just keep it open. 👐
 
 <div align="center">
