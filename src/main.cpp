@@ -1,14 +1,14 @@
 // AetherGuard — a private, local-first password manager.
 //
 // Modern C++ (Qt 6.12 / QML), Wayland-native on Linux, single encrypted
-// vault file, and a built-in peer-to-peer sync engine (VaultSyncEngine)
-// for device-to-device sync of the encrypted file via LAN discovery,
-// Syncthing's public global-discovery servers, and Syncthing relays —
-// all inside this process, no external sync binary. No telemetry, no
-// accounts; network traffic is only ever to paired devices (directly,
-// or ciphertext-only through relays).
+// vault file, and a bundled Syncthing daemon (SyncthingManager) for
+// device-to-device sync of the encrypted file. The bundled instance is
+// fully isolated from any system Syncthing: its own binary, home/config
+// and ports, loopback-only API — it only ever shares the vault folder,
+// with global discovery + relays on for seamless pairing. No telemetry,
+// no accounts; the app itself only talks to Syncthing's loopback API.
 
-#include "VaultSyncEngine.h"
+#include "SyncthingManager.h"
 #include "VaultManager.h"
 
 #include <cstdio>
@@ -29,7 +29,6 @@
 #include <QQmlError>
 #include <QQuickWindow>
 #include <QSettings>
-#include <QSslSocket>
 #include <QTimer>
 #include <QStandardPaths>
 
@@ -100,13 +99,8 @@ int main(int argc, char *argv[])
     QGuiApplication::setQuitOnLastWindowClosed(false);
 #endif
 
-    // Force the OpenSSL TLS backend before any QSslSocket/QNAM use: the
-    // default Schannel backend on Windows has weak/no client-certificate
-    // support via QSslConfiguration, which breaks global-discovery
-    // announces (server replies 403 "no certificate presented") and
-    // peer certificate pinning. No-op where OpenSSL is unavailable.
-    if (QSslSocket::availableBackends().contains(QStringLiteral("openssl")))
-        QSslSocket::setActiveBackend(QStringLiteral("openssl"));
+    // No in-app TLS anymore: the bundled Syncthing handles all peer TLS
+    // itself; the app only talks to its loopback HTTP API.
 
     // Wayland: Qt picks the wayland platform plugin automatically when
     // WAYLAND_DISPLAY is set (honours QT_QPA_PLATFORM overrides). Nothing
@@ -122,7 +116,7 @@ int main(int argc, char *argv[])
         QStringLiteral("open"), QStringLiteral("Open this vault file"), QStringLiteral("path"));
     QCommandLineOption noSyncOption(
         QStringList{QStringLiteral("no-sync"), QStringLiteral("no-syncthing")},
-        QStringLiteral("Do not start the built-in sync engine"));
+        QStringLiteral("Do not start the bundled Syncthing"));
     parser.addOption(openVaultOption);
     parser.addOption(noSyncOption);
     parser.addPositionalArgument(QStringLiteral("vault"),
@@ -159,7 +153,7 @@ int main(int argc, char *argv[])
 #endif
 
     VaultManager vault;
-    VaultSyncEngine syncEngine;
+    SyncthingManager syncthing;
 
     QQmlApplicationEngine engine;
     // Deployed layouts (windeployqt / linuxdeploy) put QML modules in a
@@ -171,7 +165,7 @@ int main(int argc, char *argv[])
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("vaultManager"), &vault);
     engine.rootContext()->setContextProperty(QStringLiteral("syncManager"),
-                                             &syncEngine);
+                                             &syncthing);
 
     const auto initialVault = parser.isSet(openVaultOption)
                                   ? parser.value(openVaultOption)
@@ -235,23 +229,24 @@ int main(int argc, char *argv[])
     tray.show(); // no-op on desktops without a StatusNotifier host
 #endif
 
-    // Vault <-> sync engine wiring.
+    // Vault <-> Syncthing wiring.
     QObject::connect(&vault, &VaultManager::vaultPathChanged, [&] {
         if (!vault.vaultPath().isEmpty()) {
             const QString dir =
                 QFileInfo(vault.vaultPath()).absolutePath();
-            syncEngine.setVaultPath(vault.vaultPath());
+            syncthing.setVaultDirectory(dir);
         }
     });
-    QObject::connect(&vault, &VaultManager::vaultSaved, [&syncEngine](const QString &) {
-        syncEngine.connectNow();
+    QObject::connect(&vault, &VaultManager::vaultSaved, [&syncthing](const QString &) {
+        syncthing.scanNow();
     });
     if (!vault.vaultPath().isEmpty())
-        syncEngine.setVaultPath(vault.vaultPath());
+        syncthing.setVaultDirectory(QFileInfo(vault.vaultPath()).absolutePath());
 
-    // Start the built-in sync engine (in-process; no daemon to spawn).
-    if (syncEngine.syncEnabled() && !parser.isSet(noSyncOption))
-        syncEngine.startEngine();
+    // Start the bundled Syncthing (non-blocking for the UI; first-run
+    // config generation is quick).
+    if (syncthing.syncEnabled() && !parser.isSet(noSyncOption))
+        syncthing.startService();
 
 #if defined(AETHERGUARD_SMOKE) && !defined(Q_OS_ANDROID)
     // QA-only driver (compile with -DAETHERGUARD_SMOKE=ON): screenshots the
@@ -307,6 +302,6 @@ int main(int argc, char *argv[])
     const int rc = app.exec();
 
     vault.flushSave();
-    syncEngine.stopEngine();
+    syncthing.stopService();
     return rc;
 }

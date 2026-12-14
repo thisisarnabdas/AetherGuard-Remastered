@@ -48,6 +48,8 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-nsis
+      - name: Fetch bundled Syncthing
+        run: pwsh scripts/fetch-syncthing.ps1
       - name: Build
         shell: msys2 {0}
         run: |
@@ -237,6 +239,9 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-android-${{ matrix.abi }}-${{ github.sha }}
           restore-keys: ccache-android-${{ matrix.abi }}-
+
+      - name: Fetch bundled Syncthing (Android)
+        run: bash scripts/fetch-syncthing.sh --android
 
       - name: Configure + build APK
         run: |

@@ -3,11 +3,8 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "components"
 
-// Right-hand drawer for the built-in sync engine: pairing, discovery
-// toggles and paired-device list. Sync runs entirely inside the app
-// (no external daemon): LAN beacons, Syncthing global discovery and
-// Syncthing relays are used only to find paths between YOUR devices;
-// the vault stays encrypted end-to-end.
+// Right-hand drawer managing the bundled, isolated Syncthing service
+// and its paired devices (context object: syncManager → SyncthingManager).
 Drawer {
     id: root
 
@@ -85,11 +82,19 @@ Drawer {
                     }
                 }
 
+                Text {
+                    visible: syncManager.syncthingVersion !== ""
+                    text: qsTr("Bundled Syncthing: ") + syncManager.syncthingVersion
+                    color: Theme.textDim
+                    font.pixelSize: 11
+                    font.family: "monospace"
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
                     Text {
-                        text: qsTr("Sync engine")
+                        text: qsTr("Service")
                         color: Theme.textSub
                         font.pixelSize: 12
                         Layout.fillWidth: true
@@ -99,36 +104,27 @@ Drawer {
                         onToggled: (v) => syncManager.syncEnabled = v
                     }
                     AppButton {
-                        label: qsTr("Reconnect")
+                        label: syncManager.running ? qsTr("Stop") : qsTr("Start")
+                        variant: "ghost"; compact: true
+                        enabled: syncManager.available && !syncManager.busy
+                        onClicked: syncManager.running ? syncManager.stopService()
+                                                            : syncManager.startService()
+                    }
+                    AppButton {
+                        label: qsTr("Rescan")
                         variant: "ghost"; compact: true
                         enabled: syncManager.running
-                        onClicked: syncManager.connectNow()
+                        onClicked: syncManager.scanNow()
                     }
                 }
 
-                RowLayout {
+                Text {
+                    visible: !syncManager.available
+                    text: qsTr("No bundled Syncthing binary was found next to the app. The vault still works fully offline.")
+                    color: Theme.warning
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
                     Layout.fillWidth: true
-                    spacing: 8
-                    ColumnLayout {
-                        spacing: 0
-                        Layout.fillWidth: true
-                        Text {
-                            text: qsTr("Internet discovery + relays")
-                            color: Theme.textSub
-                            font.pixelSize: 12
-                        }
-                        Text {
-                            text: qsTr("Finds your devices anywhere (Syncthing public infrastructure). Relays only ever carry ciphertext.")
-                            color: Theme.textDim
-                            font.pixelSize: 10
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
-                        }
-                    }
-                    ToggleSwitch {
-                        checked: syncManager.internetDiscovery
-                        onToggled: (v) => syncManager.internetDiscovery = v
-                    }
                 }
             }
         }
@@ -165,34 +161,19 @@ Drawer {
                     anchors.leftMargin: 12; anchors.rightMargin: 12
                     verticalAlignment: Text.AlignVCenter
                     text: syncManager.deviceId !== "" ? syncManager.deviceId
-                          : qsTr("— generating identity… —")
+                          : qsTr("— start the service to get your device ID —")
                     color: Theme.text
                     font.pixelSize: 11
                     font.family: "monospace"
                     elide: Text.ElideRight
                 }
             }
-            AppTextField {
-                id: deviceNameField
-                Layout.fillWidth: true
-                label: qsTr("Device name (shown to your other devices)")
-                text: syncManager.deviceName
-                onAccepted: syncManager.deviceName = text
-                onEditingFinished: syncManager.deviceName = text
-            }
             Text {
-                text: qsTr("Vault file: ") + (syncManager.vaultPath || qsTr("(open a vault first)"))
+                text: qsTr("Shared folder: ") + (syncManager.folderPath || qsTr("(open a vault first)"))
                 color: Theme.textDim
                 font.pixelSize: 11
                 elide: Text.ElideMiddle
                 Layout.fillWidth: true
-            }
-            Text {
-                visible: syncManager.vaultPath !== ""
-                text: qsTr("Listening: ") + syncManager.listenAddress
-                color: Theme.textDim
-                font.pixelSize: 11
-                font.family: "monospace"
             }
         }
 
@@ -218,22 +199,22 @@ Drawer {
                 Layout.fillWidth: true
                 spacing: 8
                 AppTextField {
-                    id: deviceNameAddField
+                    id: deviceNameField
                     Layout.fillWidth: true
                     placeholder: qsTr("Name (optional)")
                 }
                 AppButton {
                     label: qsTr("Add")
-                    enabled: deviceIdField.text.trim() !== ""
+                    enabled: syncManager.running && deviceIdField.text.trim() !== ""
                     onClicked: {
-                        syncManager.addDevice(deviceIdField.text.trim(), deviceNameAddField.text.trim());
+                        syncManager.addDevice(deviceIdField.text.trim(), deviceNameField.text.trim());
                         deviceIdField.text = "";
-                        deviceNameAddField.text = "";
+                        deviceNameField.text = "";
                     }
                 }
             }
             Text {
-                text: qsTr("On the other device: open this panel, copy its ID, then add it there too. Discovery (LAN, internet and relays) finds the path automatically — no port forwarding, no manual addresses.")
+                text: qsTr("On the other device: open this panel, copy its ID, then add it there too. Once both sides have paired, the vault folder is shared and accepted automatically — sync starts on its own, on your network or anywhere.")
                 color: Theme.textDim
                 font.pixelSize: 11
                 wrapMode: Text.Wrap
@@ -262,7 +243,7 @@ Drawer {
                 delegate: Rectangle {
                     required property var modelData
                     Layout.fillWidth: true
-                    height: 48
+                    height: 44
                     radius: Theme.radiusSm
                     color: Theme.surface2
                     border.width: 1
@@ -271,22 +252,18 @@ Drawer {
                         anchors.fill: parent
                         anchors.leftMargin: 12; anchors.rightMargin: 8
                         spacing: 8
-                        Rectangle {
-                            width: 8; height: 8; radius: 4
-                            color: modelData.connected ? Theme.success : Theme.textDim
-                        }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 0
                             Text {
-                                text: modelData.name
+                                text: (modelData.name || modelData.deviceId) + (modelData.isSelf ? qsTr("  (this device)") : "")
                                 color: Theme.text
                                 font.pixelSize: 13
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                             Text {
-                                text: modelData.deviceId + (modelData.via !== "" ? " · via " + modelData.via : "")
+                                text: modelData.deviceId
                                 color: Theme.textDim
                                 font.pixelSize: 10
                                 font.family: "monospace"
@@ -295,6 +272,7 @@ Drawer {
                             }
                         }
                         AppButton {
+                            visible: !modelData.isSelf
                             label: qsTr("Remove")
                             variant: "ghost"; compact: true; danger: true
                             onClicked: syncManager.removeDevice(modelData.deviceId)
@@ -304,10 +282,52 @@ Drawer {
             }
         }
 
+        // Pending folders
+        ColumnLayout {
+            visible: syncManager.pendingFolders.length > 0
+            Layout.fillWidth: true
+            spacing: 8
+            Text {
+                text: qsTr("Shared with you")
+                color: Theme.textSub
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            Repeater {
+                model: syncManager.pendingFolders
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    height: 48
+                    radius: Theme.radiusSm
+                    color: Theme.surface2
+                    border.width: 1
+                    border.color: Theme.warning
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12; anchors.rightMargin: 8
+                        spacing: 8
+                        Text {
+                            text: modelData.folderLabel || modelData.folderId
+                            color: Theme.text
+                            font.pixelSize: 13
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                        }
+                        AppButton {
+                            label: qsTr("Accept")
+                            compact: true
+                            onClicked: syncManager.acceptPendingFolder(modelData.folderId, modelData.deviceId)
+                        }
+                    }
+                }
+            }
+        }
+
         Item { Layout.fillHeight: true }
 
         Text {
-            text: qsTr("How it works: sync runs built into AetherGuard — no separate program. It finds your devices over your network, the internet (Syncthing's public discovery servers) or encrypted relays, and only ever transfers your encrypted vault file. Relays and discovery servers see only ciphertext and your Device ID.")
+            text: qsTr("How it works: a bundled, isolated Syncthing instance (own config, keys and ports — your system Syncthing, if any, is untouched) replicates only your encrypted vault file. Global discovery and relays are on so paired devices find each other anywhere; they see only device IDs and ciphertext.")
             color: Theme.textDim
             font.pixelSize: 11
             wrapMode: Text.Wrap
@@ -315,4 +335,6 @@ Drawer {
         }
     }
     } // Flickable
+
+    onOpened: syncManager.refreshDevices()
 }

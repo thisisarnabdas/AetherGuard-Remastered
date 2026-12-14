@@ -465,7 +465,7 @@ Popup {
                 spacing: 14
 
                 Text {
-                    text: qsTr("Device sync (built-in)")
+                    text: qsTr("Device sync (bundled Syncthing)")
                     color: Theme.text
                     font.pixelSize: 20
                     font.weight: Font.Bold
@@ -483,7 +483,7 @@ Popup {
                 RowLayout {
                     spacing: 12
                     Text {
-                        text: qsTr("Enable built-in sync engine")
+                        text: qsTr("Enable bundled Syncthing sync")
                         color: Theme.text
                         font.pixelSize: 14
                         font.weight: Font.Medium
@@ -553,7 +553,7 @@ Popup {
                     Layout.fillWidth: true
                 }
                 Text {
-                    text: qsTr("Sync: the built-in engine replicates only the encrypted vault file between your own paired devices (LAN discovery + Syncthing public discovery/relays for internet paths).")
+                    text: qsTr("Sync: a bundled, isolated Syncthing instance (own binary, config and ports — never your system Syncthing) replicates only the encrypted vault folder between your paired devices, with global discovery + relays on for seamless pairing anywhere.")
                     color: Theme.textSub
                     font.pixelSize: 13
                     wrapMode: Text.Wrap

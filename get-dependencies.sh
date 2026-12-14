@@ -10,6 +10,7 @@ pacman -Syu --noconfirm \
 	base-devel \
 	botan \
 	cmake \
+	curl \
 	git \
 	ninja \
 	patchelf \
@@ -22,6 +23,10 @@ pacman -Syu --noconfirm \
 echo "Installing debloated packages..."
 echo "---------------------------------------------------------------"
 get-debloated-pkgs --add-mesa --prefer-nano
+
+echo "Fetching bundled Syncthing..."
+echo "---------------------------------------------------------------"
+./scripts/fetch-syncthing.sh
 
 echo "Building AetherGuard..."
 echo "---------------------------------------------------------------"
