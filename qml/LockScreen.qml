@@ -8,10 +8,10 @@ Item {
     id: root
 
     property string mode: "unlock" // "unlock" | "create"
-    // Android: new vaults always live in app-private storage
-    // (defaultVaultPath) — scoped storage forbids typed arbitrary paths.
+    // Android: new vaults always live in Documents/AetherGuardSync/
+    // (defaultVaultPath; needs All Files Access — see the prompt below).
     // Picking an existing vault still works via the SAF picker, which
-    // imports a copy into that same private storage.
+    // imports a copy into that same folder.
     property string vaultPath: initialVaultPath !== "" ? initialVaultPath
                                    : (vaultManager.isAndroid
                                       ? vaultManager.defaultVaultPath
@@ -207,12 +207,34 @@ Item {
                 label: qsTr("Browse…")
                 variant: "ghost"
                 compact: true
+                enabled: !vaultManager.isAndroid || vaultManager.allFilesAccess
                 onClicked: openDialog.open()
             }
         }
 
+        // Android: the vault always lives in Documents/AetherGuardSync/,
+        // which needs All Files Access. Prompt until granted (the state
+        // refreshes when the app resumes after the Settings screen).
+        ColumnLayout {
+            visible: vaultManager.isAndroid && !vaultManager.allFilesAccess
+            Layout.fillWidth: true
+            spacing: 8
+            Text {
+                text: qsTr("AetherGuard stores its vault in Documents/AetherGuardSync so your own sync tools can reach it. Android requires “All files access” for that — please grant it:")
+                color: Theme.warning
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            AppButton {
+                label: qsTr("Grant access")
+                Layout.fillWidth: true
+                onClicked: vaultManager.requestAllFilesAccess()
+            }
+        }
+
         // Create mode: destination path (desktop only — Android creates
-        // the vault in app-private storage, see the note below)
+        // the vault in Documents/AetherGuardSync, see the note below)
         RowLayout {
             visible: root.mode === "create" && !vaultManager.isAndroid
             Layout.fillWidth: true
@@ -232,7 +254,7 @@ Item {
         }
         Text {
             visible: root.mode === "create" && vaultManager.isAndroid
-            text: qsTr("The vault will be created in AetherGuard's private app storage on this device. You can later open it, back it up or sync it from Settings.")
+            text: qsTr("The vault will be created in Documents/AetherGuardSync on this device, where your own sync tools can reach it.")
             color: Theme.textDim
             font.pixelSize: 11
             wrapMode: Text.Wrap
@@ -296,6 +318,7 @@ Item {
             label: vaultManager.busy ? qsTr("Working…")
                    : (root.mode === "unlock" ? qsTr("Unlock vault") : qsTr("Create vault"))
             enabled: !vaultManager.busy
+                   && (!vaultManager.isAndroid || vaultManager.allFilesAccess)
                    && (root.mode === "unlock"
                        ? (root.vaultPath !== "" && passwordField.text !== "")
                        : ((vaultManager.isAndroid || createPathField.text.trim() !== "")

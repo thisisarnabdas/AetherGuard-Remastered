@@ -50,12 +50,15 @@ class VaultManager final : public QObject {
                    WRITE setAnimationsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool minimizeToTray READ minimizeToTray WRITE setMinimizeToTray
                    NOTIFY settingsChanged)
-    // Android: the vault lives in app-private storage (scoped storage
-    // rules out arbitrary user-typed paths). The default location is
-    // created on first run; other vaults are imported through the
-    // system file picker (see localPathForUrl).
+    // Android: the default vault always lives in
+    // Documents/AetherGuardSync/ (shared storage, so external sync
+    // tools can reach it; needs All Files Access). Other vaults are
+    // imported through the system file picker (see localPathForUrl).
     Q_PROPERTY(QString defaultVaultPath READ defaultVaultPath CONSTANT)
     Q_PROPERTY(bool isAndroid READ isAndroid CONSTANT)
+    // Android: may the app write to shared storage (Documents/…)?
+    // Always true on desktop. Refreshed on app resume.
+    Q_PROPERTY(bool allFilesAccess READ hasAllFilesAccess NOTIFY allFilesAccessChanged)
 
 public:
     explicit VaultManager(QObject *parent = nullptr);
@@ -87,6 +90,8 @@ public:
     void setMinimizeToTray(bool v);
 
     QString defaultVaultPath() const;
+    bool hasAllFilesAccess() const;
+    Q_INVOKABLE void requestAllFilesAccess();
     bool isAndroid() const
     {
 #if defined(Q_OS_ANDROID)
@@ -180,6 +185,7 @@ signals:
     void entriesChanged();
     void externalChangePendingChanged();
     void settingsChanged();
+    void allFilesAccessChanged();
     void vaultFileChangedExternally(); // QML may warn before reloadFromDisk()
     void vaultSaved(const QString &path);
     void lockRequested(); // tray / shortcut -> hide window etc. handled in main

@@ -37,4 +37,13 @@ QString localPathForUrl(const QUrl &url, QString *error = nullptr);
 // Returns false where unsupported; callers fall back to QClipboard.
 bool setSensitiveClipboardText(const QString &text);
 
+// Android: true when the app may write to shared storage directly
+// (All Files Access on API 30+, legacy write permission below).
+// Always true on other platforms.
+bool hasAllFilesAccess();
+
+// Android: opens the All Files Access settings screen (API 30+) or the
+// legacy runtime-permission dialog. No-op elsewhere.
+void requestAllFilesAccess();
+
 } // namespace ag::platform

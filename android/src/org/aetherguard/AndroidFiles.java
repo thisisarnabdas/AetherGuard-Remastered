@@ -1,15 +1,21 @@
 package org.aetherguard;
 
+import android.Manifest;
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.PersistableBundle;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -135,6 +141,42 @@ public final class AndroidFiles {
                 clip.getDescription().setExtras(extras);
             }
             clipboard.setPrimaryClip(clip);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** True when the app may write to shared storage folders directly
+     *  (All Files Access on API 30+, legacy write permission below). */
+    public static boolean isAllFilesAccessGranted(Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                return Environment.isExternalStorageManager();
+            }
+            return ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Asks for All Files Access: opens the system settings screen
+     *  (API 30+) or the runtime permission dialog (below). */
+    public static boolean requestAllFilesAccess(Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Intent intent = new Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + ctx.getPackageName()));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+            } else if (ctx instanceof Activity) {
+                ((Activity) ctx).requestPermissions(
+                        new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, 4242);
+            } else {
+                return false;
+            }
             return true;
         } catch (Exception e) {
             return false;

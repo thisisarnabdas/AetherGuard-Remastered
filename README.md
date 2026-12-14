@@ -76,7 +76,7 @@ to be faster, safer, and genuinely beautiful. ✨
 Grab **`AetherGuard-<version>-x86_64.AppImage`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases), make it executable, run it. Built with the [Anylinux-AppImages](https://github.com/pkgforge-dev/Anylinux-AppImages) system (sharun) — every library bundled, works on any distro (glibc or musl), Wayland included. 🐧✨
 
 ### 🤖 Android
-Grab **`AetherGuard-<version>-android-arm64-v8a.apk`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases) and sideload it. Your vault lives in AetherGuard's private app storage; pick an existing `.agvault` on the lock screen to import it. Full details + source build instructions: [docs/android.md](docs/android.md). 📱
+Grab **`AetherGuard-<version>-android-arm64-v8a.apk`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases) and sideload it. Your vault lives in `Documents/AetherGuardSync/` (grant All files access on first launch); pick an existing `.agvault` on the lock screen to import it there. Full details + source build instructions: [docs/android.md](docs/android.md). 📱
 
 ### Building from source (nerds corner 🤓)
 
@@ -113,11 +113,12 @@ Or simply trigger the **Release (Windows + Linux + Android)** GitHub Actions wor
 
 There is none built in — by design. The vault is one encrypted file;
 replicate it between devices with your own [Syncthing](https://syncthing.net)
-installation (share the vault's folder; on Android, export a vault copy to a
-shared folder from Settings → Vault, and import updated copies via the
-lock-screen picker). When a newer copy of the vault file arrives, AetherGuard
-shows a **Reload** banner. That's all — no daemon, no accounts, no network
-traffic from the app itself.
+installation (share the folder containing it). On Android the vault always
+lives in `Documents/AetherGuardSync/` — grant the one-time **All files
+access** prompt on first launch and your Syncthing can sync that folder
+directly, no export step needed. When a newer copy of the vault file arrives,
+AetherGuard shows a **Reload** banner. That's all — no daemon, no accounts,
+no network traffic from the app itself.
 
 ---
 
@@ -140,7 +141,7 @@ Yes. One encrypted file. Back it up like any important file (two copies, differe
 It's gone — that's the price of nobody (including us) being able to reset it for you. Choose a memorable passphrase and store a recovery copy of the vault file somewhere safe.
 
 **Can I use it on phone?**
-Yes — the Android APK is the same Qt/QML app: same vault format, same sync, touch layout, system file picker for importing/exporting vaults and attachments, private app storage for the vault. See [docs/android.md](docs/android.md) for the details (including that sync runs while the app is in the foreground, as Android requires).
+Yes — the Android APK is the same Qt/QML app: same vault format, same (absence of) sync, touch layout, system file picker for importing/exporting vaults and attachments, and the vault always in `Documents/AetherGuardSync/` so your own Syncthing can sync it. See [docs/android.md](docs/android.md) for the details.
 
 **I already have Syncthing/SyncTrayzor installed. Will they conflict?**
 No conflict at all: AetherGuard has no sync daemon and doesn't touch Syncthing in any way. Just use your existing Syncthing to sync the vault folder (see the Sync section) — that's the recommended setup.

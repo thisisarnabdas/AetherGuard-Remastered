@@ -100,6 +100,8 @@ VaultManager::VaultManager(QObject *parent) : QObject(parent)
     if (auto *guiApp = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
         connect(guiApp, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState state) {
+                    if (state == Qt::ApplicationActive)
+                        emit allFilesAccessChanged(); // refresh after Settings trip
                     if (!m_unlocked)
                         return;
                     if (state == Qt::ApplicationActive) {
@@ -123,6 +125,19 @@ VaultManager::VaultManager(QObject *parent) : QObject(parent)
 
 QString VaultManager::defaultVaultPath() const
 {
+#if defined(Q_OS_ANDROID)
+    // Always Documents/AetherGuardSync/ on Android so external tools
+    // (the user's own Syncthing) can reach the vault file directly.
+    // Writing there requires All Files Access (see LockScreen prompt);
+    // the folder is created here best-effort once access is granted.
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (!dir.isEmpty()) {
+        dir += QStringLiteral("/AetherGuardSync");
+        QDir().mkpath(dir);
+        return dir + QStringLiteral("/vault.agvault");
+    }
+    // Fall through to app-private storage if Documents is unavailable.
+#endif
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (dir.isEmpty())
         dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
@@ -130,6 +145,16 @@ QString VaultManager::defaultVaultPath() const
         dir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
     QDir().mkpath(dir);
     return dir + QStringLiteral("/vault.agvault");
+}
+
+bool VaultManager::hasAllFilesAccess() const
+{
+    return platform::hasAllFilesAccess();
+}
+
+void VaultManager::requestAllFilesAccess()
+{
+    platform::requestAllFilesAccess();
 }
 
 bool VaultManager::fileExists(const QString &path)

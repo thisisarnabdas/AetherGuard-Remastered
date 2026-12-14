@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AetherGuard Android manifest (Qt 6, org.qtproject.qt.android.bindings.QtActivity).
-     The app requests NO permissions at all: it makes no network
-     connections and has no sync service. Vaults live in app-private
-     storage and every external file (open/import vault, attachments,
-     exports) goes through the system Storage Access Framework picker,
-     which grants per-document access without any permission. -->
+     The app makes no network connections and has no sync service.
+     The vault always lives in shared storage (Documents/AetherGuardSync/)
+     so the user's own Syncthing can sync it — that requires All Files
+     Access (MANAGE_EXTERNAL_STORAGE, user-granted in Settings; this app
+     is sideload-distributed, not Play-distributed). On API <= 28 the
+     legacy WRITE_EXTERNAL_STORAGE permission is used instead.
+     Everything else (attachments, exports) goes through the system
+     Storage Access Framework picker, which needs no permission. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <application
         android:label="AetherGuard"

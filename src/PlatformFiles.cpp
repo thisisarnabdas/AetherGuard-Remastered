@@ -56,8 +56,20 @@ QString sanitizeFileName(QString name)
     return name.isEmpty() ? QStringLiteral("imported-file") : name;
 }
 
+// Where Android picker imports land: the shared vault folder when
+// All Files Access is granted (so external sync tools can reach them),
+// otherwise app-private storage.
 QString importsDir()
 {
+    if (hasAllFilesAccess()) {
+        const QString docs = QStandardPaths::writableLocation(
+            QStandardPaths::DocumentsLocation);
+        if (!docs.isEmpty()) {
+            const QString dir = docs + QStringLiteral("/AetherGuardSync");
+            QDir().mkpath(dir);
+            return dir;
+        }
+    }
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (dir.isEmpty())
         dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
@@ -214,6 +226,32 @@ bool setSensitiveClipboardText(const QString &text)
 #else
     (void)text;
     return false;
+#endif
+}
+
+bool hasAllFilesAccess()
+{
+#if defined(Q_OS_ANDROID)
+    const QJniObject activity = androidActivity();
+    if (!activity.isValid())
+        return false;
+    return QJniObject::callStaticMethod<jboolean>(
+        "org/aetherguard/AndroidFiles", "isAllFilesAccessGranted",
+        "(Landroid/content/Context;)Z", activity.object());
+#else
+    return true;
+#endif
+}
+
+void requestAllFilesAccess()
+{
+#if defined(Q_OS_ANDROID)
+    const QJniObject activity = androidActivity();
+    if (!activity.isValid())
+        return;
+    QJniObject::callStaticMethod<jboolean>(
+        "org/aetherguard/AndroidFiles", "requestAllFilesAccess",
+        "(Landroid/content/Context;)Z", activity.object());
 #endif
 }
 
