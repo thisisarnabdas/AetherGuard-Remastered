@@ -215,9 +215,35 @@ jobs:
             --triplet "${{ matrix.vcpkg_triplet }}" \
             --overlay-triplets="$RUNNER_TEMP/triplets"
 
+      # androiddeployqt runs Gradle, which downloads its distribution, the
+      # Android Gradle plugin and their dependencies on every fresh runner.
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'android/**') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Install ccache
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ccache
+
+      - name: Cache ccache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-android-${{ matrix.abi }}-${{ github.sha }}
+          restore-keys: ccache-android-${{ matrix.abi }}-
+
       - name: Configure + build APK
         run: |
           set -euo pipefail
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          export CCACHE_MAXSIZE=500M
+          export CCACHE_COMPRESS=1
           QT_PATH="${{ steps.qt.outputs.qt-root-dir }}"
           QT_HOST="${{ steps.qt_host.outputs.qt-root-dir }}"
           [ -f "$QT_HOST/lib/cmake/Qt6/Qt6Config.cmake" ] || QT_HOST="$(dirname "$QT_PATH")/gcc_64"
@@ -234,11 +260,11 @@ jobs:
           [ -d "$BOTAN_PREFIX" ] || { echo "Missing: $BOTAN_PREFIX"; exit 1; }
           echo "Botan files:"
           find "$BOTAN_PREFIX" -iname '*botan*' -maxdepth 4 | sort
-          # The vcpkg Botan port ships pkg-config files and usually no
-          # BotanConfig.cmake, so expose both lookup styles.
+          # The vcpkg port installs share/botan/botan-config.cmake and a
+          # pkg-config file, so expose both lookup styles.
           export PKG_CONFIG_PATH="$BOTAN_PREFIX/lib/pkgconfig:$BOTAN_PREFIX/share/pkgconfig"
           EXTRA=()
-          BOTAN_CFG=$(find "$BOTAN_PREFIX" -name 'BotanConfig.cmake' | head -1 || true)
+          BOTAN_CFG=$(find "$BOTAN_PREFIX" \( -name 'BotanConfig.cmake' -o -name 'botan-config.cmake' \) | head -1 || true)
           if [ -n "$BOTAN_CFG" ]; then
             EXTRA+=(-DBotan_DIR="$(dirname "$BOTAN_CFG")")
           fi
@@ -254,6 +280,8 @@ jobs:
             -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
             -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_PREFIX_PATH="$BOTAN_PREFIX" \
             -DCMAKE_FIND_ROOT_PATH="$BOTAN_PREFIX" \
             "${EXTRA[@]}" \
@@ -261,6 +289,7 @@ jobs:
 
           # `apk` runs androiddeployqt; `aetherguard` alone only builds the .so.
           cmake --build build-android/${{ matrix.abi }} --target apk -j
+          ccache -s || true
           find build-android -name '*.apk' -exec ls -lh {} \;
 
       # A release APK is built unsigned and will not install. Sign it with

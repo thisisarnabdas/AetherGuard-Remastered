@@ -71,9 +71,20 @@ target_link_libraries(aetherguard_core
     PUBLIC
         Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network Qt6::Concurrent)
 if(DEFINED Botan_FOUND AND Botan_FOUND)
-    # Config-file build provides Botan::Botan
+    # Config-file builds provide Botan::Botan (shared/MSYS2) or
+    # Botan::Botan-static (vcpkg static triplets, e.g. arm64-android).
+    # Pick whichever target the config actually defined — linking a
+    # bare "Botan" name instead would silently drop the include dirs.
     if(TARGET Botan::Botan)
         target_link_libraries(aetherguard_core PUBLIC Botan::Botan)
+    elseif(TARGET Botan::Botan-static)
+        target_link_libraries(aetherguard_core PUBLIC Botan::Botan-static)
+    elseif(TARGET botan::botan-static)
+        target_link_libraries(aetherguard_core PUBLIC botan::botan-static)
+    elseif(TARGET Botan::Botan-shared)
+        target_link_libraries(aetherguard_core PUBLIC Botan::Botan-shared)
+    elseif(TARGET botan::botan)
+        target_link_libraries(aetherguard_core PUBLIC botan::botan)
     else()
         target_link_libraries(aetherguard_core PUBLIC Botan)
     endif()
