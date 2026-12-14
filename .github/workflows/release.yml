@@ -123,10 +123,11 @@ jobs:
           TAG="v$VERSION"
           echo "Releasing $TAG with assets:"
           ls -lh dist/
+          ASSETS=$(ls dist/AetherGuard-*-windows-x64.exe dist/AetherGuard-*-windows-x64.zip dist/AetherGuard-*-x86_64.AppImage dist/AetherGuard-*-x86_64.AppImage.zsync 2>/dev/null)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            gh release upload "$TAG" $ASSETS --clobber
           else
-            gh release create "$TAG" dist/* \
+            gh release create "$TAG" $ASSETS \
               --title "AetherGuard $VERSION" \
               --generate-notes \
               --latest
