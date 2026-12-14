@@ -105,7 +105,7 @@ building with `-DQT_DISABLE_DEPRECATED_BEFORE=0x060800
 
   ```bash
   export NDK=$ANDROID_NDK_ROOT
-  export CXX=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++
+  export CXX=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++
   export AR=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
   ./configure.py --os=android --cc=clang --cpu=arm64 --disable-shared --prefix=$PWD/../botan-arm64
   make -j && make install   # then -DBotan_DIR=$PWD/../botan-arm64/lib/cmake/Botan-3.x

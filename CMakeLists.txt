@@ -103,7 +103,13 @@ endif()
 qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(aetherguard src/main.cpp)
-add_executable(AetherGuard::aetherguard ALIAS aetherguard)
+# On Android, qt_add_executable() creates a shared library loaded by the
+# Java activity, not an executable — and add_executable(ALIAS) only
+# accepts real executables, so it fails every Android configure.
+# Nothing in the tree uses the alias on Android; guard it.
+if(NOT ANDROID)
+    add_executable(AetherGuard::aetherguard ALIAS aetherguard)
+endif()
 set_target_properties(aetherguard PROPERTIES
     OUTPUT_NAME "AetherGuard"
     MACOSX_BUNDLE TRUE
@@ -121,13 +127,15 @@ if(ANDROID)
         QT_ANDROID_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/aetherguard-512.png"
         QT_ANDROID_VERSION_CODE 1
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
-        QT_ANDROID_MIN_SDK_VERSION 26
+        QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_TARGET_SDK_VERSION 35)
     # Release signing (optional): set QT_ANDROID_KEYSTORE_PATH /
     # _ALIAS / _PASSCODE in the environment and androiddeployqt will
     # sign with that keystore instead of generating a debug one.
+    # (CI signs externally with apksigner and leaves this unset.)
     if(DEFINED ENV{QT_ANDROID_KEYSTORE_PATH})
         set_target_properties(aetherguard PROPERTIES
+            QT_ANDROID_SIGN_APK TRUE
             QT_ANDROID_KEYSTORE_PATH "$ENV{QT_ANDROID_KEYSTORE_PATH}"
             QT_ANDROID_KEYSTORE_ALIAS "$ENV{QT_ANDROID_KEYSTORE_ALIAS}"
             QT_ANDROID_KEYSTORE_PASSCODE "$ENV{QT_ANDROID_KEYSTORE_PASSCODE}")
@@ -137,9 +145,11 @@ if(ANDROID)
     # the APK has no working TLS backend on most devices (Qt docs:
     # "Adding OpenSSL Support for Android", KDAB android_openssl).
     include(FetchContent)
+    # Pinned to a commit (not master.tarball): the APK bundles these
+    # prebuilt OpenSSL libraries, so their version must be reproducible.
     FetchContent_Declare(android_openssl
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        URL https://github.com/KDAB/android_openssl/archive/refs/heads/master.zip)
+        URL https://github.com/KDAB/android_openssl/archive/b71f1470962019bd89534a2919f5925f93bc5779.zip)
     FetchContent_MakeAvailable(android_openssl)
     include("${android_openssl_SOURCE_DIR}/android_openssl.cmake")
     add_android_openssl_libraries(aetherguard)

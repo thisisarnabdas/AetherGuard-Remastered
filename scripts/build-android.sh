@@ -9,11 +9,11 @@
 #   VCPKG_ROOT       vcpkg checkout (installed/<triplet> is searched)
 #   JAVA_HOME        JDK 17 (needed by androiddeployqt/Gradle)
 # Args:
-#   --abi arm64-v8a   --api 26   --botan-dir <dir>   --type Release
+#   --abi arm64-v8a   --api 28   --botan-dir <dir>   --type Release
 set -euo pipefail
 
 ABI="${ANDROID_ABI:-arm64-v8a}"
-API=26
+API=28
 BUILD_TYPE=Release
 BOTAN_DIR_ARG=""
 while [ $# -gt 0 ]; do

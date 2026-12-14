@@ -18,7 +18,7 @@
 param(
     [ValidateSet('arm64-v8a')]
     [string]$Abi = 'arm64-v8a',
-    [int]$Api = 26,
+    [int]$Api = 28,
     [string]$QtDir = $env:QT_ANDROID_DIR,
     [string]$NdkDir = $env:ANDROID_NDK_ROOT,
     [string]$BotanDir = '',
