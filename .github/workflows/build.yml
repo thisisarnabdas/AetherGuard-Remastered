@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -63,3 +66,31 @@ jobs:
         with:
           name: AetherGuard-windows
           path: build-windows/AetherGuard-*-windows-x64.*
+
+  release:
+    name: Release Windows build
+    needs: windows
+    if: ${{ !cancelled() && github.ref_name == 'main' && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: AetherGuard-windows
+          path: dist
+      - name: Publish GitHub Release (rolling v<version>)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 -A1 '^project(AetherGuard' CMakeLists.txt | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          TAG="v$VERSION"
+          echo "Releasing $TAG with assets:"
+          ls -lh dist/
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/AetherGuard-*-windows-x64.* --clobber
+          else
+            gh release create "$TAG" dist/AetherGuard-*-windows-x64.* \
+              --title "AetherGuard $VERSION" \
+              --generate-notes \
+              --latest
+          fi
