@@ -2,8 +2,9 @@
 
 AetherGuard ships for Android from the same codebase as the desktop app:
 C++20 + Qt 6.8+ (QML UI, no Widgets), Botan 3 crypto and the identical
-`.agvault` single-file format. There is no in-app sync on any
-platform — the port is the platform adaptations described here.
+`.agvault` single-file format.
+Nothing is reimplemented — the port is the platform adaptations
+described here.
 
 ## Feature mapping (desktop → Android)
 
@@ -20,7 +21,6 @@ platform — the port is the platform adaptations described here.
 | Auto-lock after inactivity | Same setting, plus: leaving the app stamps the time and flushes pending saves; returning after the configured interval locks the vault (Android may freeze timers while backgrounded, so the check runs on resume). |
 | Tray icon + "minimise to tray" | Not applicable on Android (no tray concept). Lock is always one tap away (header **Lock**, or close the app). |
 | `Ctrl+L/N/F` shortcuts | Replaced by the on-screen Lock button, the `+` button and the search field. Desktop shortcuts still work on desktop. |
-| Sync | None built in (same as desktop). The vault is one file; replicate it with your own Syncthing if desired. The live vault sits in app-private storage, so on Android you export a copy to a shared folder (Settings → Vault) for external sync and import updated copies via the lock-screen picker. The app requests **no permissions at all** and makes no network connections. |
 | Single-instance lock file, CLI args | Not used on Android (one activity instance; vaults are picked in-app). |
 | Windows/Linux installers | APK (`arm64-v8a`) from the GitHub Release. Debug-signed in CI (sideloadable); sign with your own keystore for distribution (below). |
 
@@ -32,20 +32,6 @@ Storage-related guarantees carry over unchanged:
   and settings out of cloud backups and device-transfer archives.
 - No legacy storage permissions (`WRITE_EXTERNAL_STORAGE` etc.) are
   requested or needed, and no deprecated Qt/Botan APIs are used.
-
-## Syncing the vault file
-
-There is no sync service in the app on any platform. The vault is a
-single encrypted file (`vault.agvault`) with atomic temp+rename saves,
-so it can be replicated with any external file-sync tool (e.g. your
-own Syncthing installation): VaultManager watches the file and offers
-a reload when a newer copy arrives. Unchanged vaults are not rewritten
-on lock/exit, so the file only moves when its content actually changed.
-
-On Android the live vault is in app-private storage: Settings → Vault →
-"Export a copy of the vault file" writes an encrypted copy to a shared
-folder (SAF) for external sync, and updated copies are brought back in
-through the lock-screen file picker.
 
 ## Deprecated-API posture (Qt 6.12 / Botan 3, desktop + Android)
 

@@ -521,13 +521,6 @@ Popup {
                     Layout.fillWidth: true
                 }
                 Text {
-                    text: qsTr("Sync: none built in. The vault is a single encrypted file; replicate it with your own Syncthing installation if you wish.")
-                    color: Theme.textSub
-                    font.pixelSize: 13
-                    wrapMode: Text.Wrap
-                    Layout.fillWidth: true
-                }
-                Text {
                     text: qsTr("Licensed under GPL-3.0. Original project: github.com/thisisarnabdas/AetherGuard (Arnab Das). Cryptography by Botan 3.")
                     color: Theme.textDim
                     font.pixelSize: 12
