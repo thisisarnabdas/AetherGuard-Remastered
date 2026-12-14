@@ -45,6 +45,7 @@ class SyncthingManager final : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool syncEnabled READ syncEnabled WRITE setSyncEnabled NOTIFY syncEnabledChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
+    Q_PROPERTY(QString syncthingVersion READ syncthingVersion NOTIFY syncthingVersionChanged)
     Q_PROPERTY(QString deviceId READ deviceId NOTIFY deviceIdChanged)
     Q_PROPERTY(QString binaryPath READ binaryPath CONSTANT)
     Q_PROPERTY(QString folderPath READ folderPath NOTIFY folderPathChanged)
@@ -61,6 +62,7 @@ public:
     bool syncEnabled() const { return m_syncEnabled; }
     void setSyncEnabled(bool enabled);
     QString statusText() const { return m_statusText; }
+    QString syncthingVersion() const { return m_syncthingVersion; }
     QString deviceId() const { return m_deviceId; }
     QString binaryPath() const { return m_binaryPath; }
     QString folderPath() const { return m_folderPath; }
@@ -88,6 +90,7 @@ signals:
     void busyChanged();
     void syncEnabledChanged();
     void statusTextChanged();
+    void syncthingVersionChanged();
     void deviceIdChanged();
     void folderPathChanged();
     void devicesChanged();
@@ -130,6 +133,7 @@ private:
     QString m_folderPath;
     QString m_deviceId;
     QString m_statusText;
+    QString m_syncthingVersion;
     QVariantList m_devices;
     QVariantList m_pendingFolders;
     bool m_syncEnabled = true;

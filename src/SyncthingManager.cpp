@@ -395,11 +395,18 @@ bool SyncthingManager::patchConfigXml()
             root.appendChild(folder);
         }
         // Syncthing config v45+: folder path/type are ATTRIBUTES, not
-        // child elements (writing <path> children is silently ignored
-        // and the daemon then fails with "folder has empty path").
+        // child elements (writing only <path> children is silently
+        // ignored by new versions and the daemon then fails with
+        // "folder has empty path"). Set BOTH forms so the generated
+        // config is valid for old and new Syncthing releases alike —
+        // we always bundle the latest, but stay forward/backward
+        // compatible if packaging ever ships a different version.
         folder.setAttribute(QStringLiteral("path"), m_folderPath);
         folder.setAttribute(QStringLiteral("type"),
                             QStringLiteral("sendreceive"));
+        setElementText(doc, folder, QStringLiteral("path"), m_folderPath);
+        setElementText(doc, folder, QStringLiteral("type"),
+                       QStringLiteral("sendreceive"));
         // The folder needs at least this device, or v2 rejects it too.
         const QString selfId = root.firstChildElement(QStringLiteral("device"))
                                    .attribute(QStringLiteral("id"));
@@ -563,6 +570,19 @@ void SyncthingManager::pollStatus()
 {
     if (!m_running)
         return;
+    // Track the bundled daemon's version (via its stable REST API) so the
+    // UI can show exactly which Syncthing is bundled/running.
+    restRequest(QStringLiteral("GET"), QStringLiteral("/rest/system/version"),
+                [this](bool ok, const QJsonDocument &doc, const QString &) {
+                    if (!ok)
+                        return;
+                    const QString v =
+                        doc.object().value(QStringLiteral("version")).toString();
+                    if (!v.isEmpty() && v != m_syncthingVersion) {
+                        m_syncthingVersion = v;
+                        emit syncthingVersionChanged();
+                    }
+                });
     restRequest(QStringLiteral("GET"), QStringLiteral("/rest/system/status"),
                 [this](bool ok, const QJsonDocument &doc, const QString &) {
                     if (!ok)

@@ -72,6 +72,14 @@ Drawer {
                     }
                 }
 
+                Text {
+                    visible: syncthingManager.syncthingVersion !== ""
+                    text: qsTr("Bundled Syncthing: ") + syncthingManager.syncthingVersion
+                    color: Theme.textDim
+                    font.pixelSize: 11
+                    font.family: "monospace"
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
