@@ -117,6 +117,9 @@ set_source_files_properties(qml/components/Theme.qml PROPERTIES
 qt_add_qml_module(aetherguard
     URI AetherGuard
     VERSION 1.0
+    # Avoid build/AetherGuard/ (module output) colliding with the
+    # extensionless Linux executable named "AetherGuard" at build root.
+    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml_modules
     QML_FILES
         qml/Main.qml
         qml/LockScreen.qml
