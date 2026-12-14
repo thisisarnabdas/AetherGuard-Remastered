@@ -199,15 +199,22 @@ if(WIN32)
     endif()
     # MinGW GCC runtime (windeployqt does not deploy these). Without them
     # the exe fails to load on machines without the MSYS2 toolchain.
-    # Recursive third-party runtime deps (zstd/icu/freetype/...) via ldd.
+    # Recursive third-party runtime deps (zstd/icu/freetype/...) via objdump.
     file(TO_CMAKE_PATH "${Qt6_DIR}/../../../bin" _qt_bindir)
-    add_custom_command(TARGET aetherguard POST_BUILD
-        COMMAND ${CMAKE_COMMAND}
-                -DEXE=$<TARGET_FILE:aetherguard>
-                -DDEST_DIR=$<TARGET_FILE_DIR:aetherguard>
-                -DSEARCH_DIR=${_qt_bindir}
-                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/DeployRuntimeDeps.cmake"
-        COMMENT "Deploying runtime DLL dependencies (ldd)")
+    get_filename_component(_qt_bindir "${_qt_bindir}" ABSOLUTE)
+    find_program(_objdump NAMES objdump HINTS "${_qt_bindir}")
+    if(_objdump)
+        add_custom_command(TARGET aetherguard POST_BUILD
+            COMMAND ${CMAKE_COMMAND}
+                    -DEXE=$<TARGET_FILE:aetherguard>
+                    -DDEST_DIR=$<TARGET_FILE_DIR:aetherguard>
+                    -DSEARCH_DIR=${_qt_bindir}
+                    -DOBJDUMP=${_objdump}
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/DeployRuntimeDeps.cmake"
+            COMMENT "Deploying runtime DLL dependencies (objdump)")
+    else()
+        message(WARNING "objdump not found — third-party runtime DLLs will not be deployed")
+    endif()
     foreach(_gccrt IN ITEMS libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll)
         unset(_gccrt_path CACHE)
         find_file(_gccrt_path ${_gccrt}

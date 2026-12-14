@@ -8,6 +8,7 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Install Qt + Botan (MSYS2 UCRT64)
@@ -27,14 +28,36 @@ jobs:
       - name: Fetch bundled Syncthing
         shell: pwsh
         run: ./scripts/fetch-syncthing.ps1
-      - name: Build, test, package
+      - name: Build
         shell: msys2 {0}
         run: |
           export PATH=/ucrt64/bin:$PATH
+          echo "=== configure ==="
           cmake -S . -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/ucrt64
+          echo "=== compile + deploy ==="
           cmake --build build-windows -j
-          QT_PLUGIN_PATH=/ucrt64/share/qt6/plugins ctest --test-dir build-windows --output-on-failure
-          cd build-windows && cpack -G NSIS && cpack -G ZIP
+          echo "=== build done ==="
+          ls -lh build-windows/AetherGuard.exe
+      - name: Test
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          export QT_PLUGIN_PATH=/ucrt64/share/qt6/plugins
+          ctest --test-dir build-windows --output-on-failure --timeout 300
+          echo "=== tests done ==="
+      - name: Package (NSIS installer)
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          cd build-windows && cpack -G NSIS
+          echo "=== nsis done ==="
+      - name: Package (portable ZIP)
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          cd build-windows && cpack -G ZIP
+          echo "=== zip done ==="
+          ls -lh AetherGuard-*-windows-x64.*
       - uses: actions/upload-artifact@v4
         with:
           name: AetherGuard-windows

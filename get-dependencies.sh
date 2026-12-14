@@ -33,5 +33,6 @@ cmake --build build -j"$(nproc)"
 cmake --install build
 
 # Version for make-appimage.sh / the release workflow
-grep -m1 'VERSION' CMakeLists.txt | sed -n 's/.*VERSION \([0-9.]*\).*/\1/p' > ~/version
+# (project(... VERSION x.y.z) — not cmake_minimum_required)
+grep -m1 -A1 '^project(AetherGuard' CMakeLists.txt | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+' > ~/version
 cat ~/version
