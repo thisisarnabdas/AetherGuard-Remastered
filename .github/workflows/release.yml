@@ -7,7 +7,7 @@ name: Release (Windows + Linux + Android)
 #   AetherGuard-<version>-windows-x64.exe   (NSIS installer)
 #   AetherGuard-<version>-windows-x64.zip   (portable)
 #   AetherGuard-<version>-x86_64.AppImage   (+ .zsync)
-#   AetherGuard-<version>-android-arm64-v8a.apk / -android-x86_64.apk
+#   AetherGuard-<version>-android-arm64-v8a.apk
 # under the rolling tag v<version> (updated in place on every main build).
 
 on:
@@ -111,9 +111,6 @@ jobs:
           - abi: arm64-v8a
             triplet: arm64-android
             qt_arch: android_arm64_v8a
-          - abi: x86_64
-            triplet: x86_64-android
-            qt_arch: android_x86_64
     steps:
       - uses: actions/checkout@v5
       - name: Set up JDK 17

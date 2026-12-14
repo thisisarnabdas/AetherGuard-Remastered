@@ -77,7 +77,7 @@ to be faster, safer, and genuinely beautiful. ✨
 Grab **`AetherGuard-<version>-x86_64.AppImage`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases), make it executable, run it. Built with the [Anylinux-AppImages](https://github.com/pkgforge-dev/Anylinux-AppImages) system (sharun) — every library bundled, works on any distro (glibc or musl), Wayland included. 🐧✨
 
 ### 🤖 Android
-Grab **`AetherGuard-<version>-android-arm64-v8a.apk`** (phones) or **`AetherGuard-<version>-android-x86_64.apk`** (emulators) from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases) and sideload it. Your vault lives in AetherGuard's private app storage; pick an existing `.agvault` on the lock screen to import it, then pair with your other devices by Device ID to sync. Full details + source build instructions: [docs/android.md](docs/android.md). 📱
+Grab **`AetherGuard-<version>-android-arm64-v8a.apk`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases) and sideload it. Your vault lives in AetherGuard's private app storage; pick an existing `.agvault` on the lock screen to import it, then pair with your other devices by Device ID to sync. Full details + source build instructions: [docs/android.md](docs/android.md). 📱
 
 ### Building from source (nerds corner 🤓)
 

@@ -110,8 +110,8 @@ set_target_properties(aetherguard PROPERTIES
     WIN32_EXECUTABLE TRUE)
 
 if(ANDROID)
-    # APK packaging. One build directory per ABI (arm64-v8a for real
-    # devices, x86_64 for emulators); the NDK toolchain file selects it.
+    # APK packaging (arm64-v8a — the only Android ABI we ship); the
+    # NDK toolchain file selects it via ANDROID_ABI.
     # The manifest declares only normal (no-prompt) permissions —
     # INTERNET + Wi-Fi state for sync discovery — and no legacy storage
     # permissions: file access goes through the SAF picker.

@@ -22,7 +22,7 @@ reimplemented — the port is the platform adaptations described here.
 | `Ctrl+L/N/F` shortcuts | Replaced by the on-screen Lock button, the `+` button and the search field. Desktop shortcuts still work on desktop. |
 | Built-in sync (LAN beacons, global discovery, relays) | Same engine, same pairing by Device ID. It runs **while the app is in the foreground** — Android suspends background processes, so background syncing pauses until you reopen AetherGuard (catch-up happens automatically on reopen). Permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (all install-time, no prompts). |
 | Single-instance lock file, CLI args | Not used on Android (one activity instance; vaults are picked in-app). |
-| Windows/Linux installers | APKs (`arm64-v8a` for phones, `x86_64` for emulators) from the GitHub Release. Debug-signed in CI (sideloadable); sign with your own keystore for distribution (below). |
+| Windows/Linux installers | APK (`arm64-v8a`) from the GitHub Release. Debug-signed in CI (sideloadable); sign with your own keystore for distribution (below). |
 
 Storage-related guarantees carry over unchanged:
 
@@ -90,15 +90,14 @@ building with `-DQT_DISABLE_DEPRECATED_BEFORE=0x060800
 
 ### Prerequisites
 
-- **Qt 6.8+** with Android kits installed (Qt Online Installer:
-  `Android arm64-v8a` and/or `Android x86_64`)
+- **Qt 6.8+** with the Android kit installed (Qt Online Installer:
+  `Android arm64-v8a` — the only Android ABI we ship)
 - **Android SDK + NDK r26+**, **JDK 17** (`JAVA_HOME`)
 - **CMake + Ninja**
-- **Botan 3 for Android**, per ABI. Easiest via vcpkg:
+- **Botan 3 for Android** (arm64). Easiest via vcpkg:
 
   ```bash
   vcpkg install botan:arm64-android --triplet arm64-android
-  vcpkg install botan:x86_64-android --triplet x86_64-android
   ```
 
   Or build Botan from source with the NDK clang (see the
@@ -112,8 +111,6 @@ building with `-DQT_DISABLE_DEPRECATED_BEFORE=0x060800
   make -j && make install   # then -DBotan_DIR=$PWD/../botan-arm64/lib/cmake/Botan-3.x
   ```
 
-  (Use `x86_64-linux-android26-clang++` and `--cpu=x86_64` for the emulator ABI.)
-
 - **Network on first configure**: CMake fetches KDAB `android_openssl`
   (the OpenSSL libraries `QSslSocket` needs on Android — the Qt package
   doesn't bundle them; see "Cross-platform sync compatibility" above).
@@ -123,8 +120,7 @@ building with `-DQT_DISABLE_DEPRECATED_BEFORE=0x060800
 Windows (PowerShell):
 
 ```powershell
-scripts\build-android.ps1                                  # arm64-v8a
-scripts\build-android.ps1 -Abi x86_64                      # emulator image
+scripts\build-android.ps1
 scripts\build-android.ps1 -QtDir C:\Qt\6.12.0\android_arm64_v8a -BotanDir <botan-cmake-dir>
 ```
 
@@ -134,7 +130,6 @@ Linux/macOS:
 export QT_ANDROID_DIR=~/Qt/6.12.0/android_arm64_v8a
 export ANDROID_NDK_ROOT=/path/to/ndk/26.x
 bash scripts/build-android.sh --abi arm64-v8a
-bash scripts/build-android.sh --abi x86_64    # emulator
 ```
 
 Output: `build-android/<abi>/AetherGuard.apk` — install with

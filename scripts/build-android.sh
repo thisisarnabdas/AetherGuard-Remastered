@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the Android APK (one ABI per run) with the NDK Clang toolchain,
-# a Qt 6.8+ Android kit and a Botan 3 build for the same ABI.
+# Builds the Android APK (arm64-v8a — the only Android ABI we ship)
+# with the NDK Clang toolchain, a Qt 6.8+ Android kit and Botan 3.
 # POSIX counterpart of scripts/build-android.ps1 — see docs/android.md.
 #
 # Environment:
@@ -9,7 +9,7 @@
 #   VCPKG_ROOT       vcpkg checkout (installed/<triplet> is searched)
 #   JAVA_HOME        JDK 17 (needed by androiddeployqt/Gradle)
 # Args:
-#   --abi arm64-v8a|x86_64   --api 26   --botan-dir <dir>   --type Release
+#   --abi arm64-v8a   --api 26   --botan-dir <dir>   --type Release
 set -euo pipefail
 
 ABI="${ANDROID_ABI:-arm64-v8a}"
@@ -28,8 +28,7 @@ done
 
 case "$ABI" in
     arm64-v8a) TRIPLET=arm64-android; QT_ARCH=android_arm64_v8a ;;
-    x86_64)    TRIPLET=x86_64-android; QT_ARCH=android_x86_64 ;;
-    *) echo "unsupported ABI: $ABI" >&2; exit 2 ;;
+    *) echo "unsupported ABI: $ABI (only arm64-v8a is built)" >&2; exit 2 ;;
 esac
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -1,24 +1,22 @@
-# Builds the Android APK (one ABI per run) with the NDK Clang toolchain,
-# a Qt 6.8+ Android kit and a Botan 3 build for the same ABI.
+# Builds the Android APK (arm64-v8a — the only Android ABI we ship)
+# with the NDK Clang toolchain, a Qt 6.8+ Android kit and Botan 3.
 #
 # Prerequisites (see docs/android.md):
-#   * Qt 6.8+ with Android kits installed (Qt Online Installer:
-#     "Android arm64-v8a" and/or "Android x86_64"), JDK 17
+#   * Qt 6.8+ with the Android arm64-v8a kit installed
+#     (Qt Online Installer), JDK 17
 #   * Android SDK + NDK r26+ (ANDROID_NDK_ROOT / ANDROID_SDK_ROOT)
 #   * Botan for Android, e.g. via vcpkg:
 #       vcpkg install botan:arm64-android --triplet arm64-android
-#       vcpkg install botan:x86_64-android --triplet x86_64-android
 #
 # Examples:
-#   scripts\build-android.ps1                                   # arm64-v8a
-#   scripts\build-android.ps1 -Abi x86_64                       # emulator
+#   scripts\build-android.ps1
 #   scripts\build-android.ps1 -QtDir C:\Qt\6.12.0\android_arm64_v8a `
 #       -BotanDir C:\src\vcpkg_installed\arm64-android\lib\cmake\Botan-3.12
 #
 # Output: build-android\<abi>\AetherGuard.apk  (install with:
 #   adb install -r build-android\<abi>\AetherGuard.apk)
 param(
-    [ValidateSet('arm64-v8a', 'x86_64')]
+    [ValidateSet('arm64-v8a')]
     [string]$Abi = 'arm64-v8a',
     [int]$Api = 26,
     [string]$QtDir = $env:QT_ANDROID_DIR,
@@ -46,7 +44,7 @@ $toolchain = Join-Path $NdkDir 'build\cmake\android.toolchain.cmake'
 Require-Path $toolchain 'NDK toolchain file'
 
 if (-not $QtDir) {
-    $qtArch = if ($Abi -eq 'arm64-v8a') { 'android_arm64_v8a' } else { 'android_x86_64' }
+    $qtArch = 'android_arm64_v8a'
     foreach ($base in @('C:\Qt', "$env:USERPROFILE\Qt")) {
         if (Test-Path $base) {
             $QtDir = (Get-ChildItem $base -Directory -ErrorAction SilentlyContinue |
@@ -62,7 +60,7 @@ if (-not $env:JAVA_HOME) {
     Write-Warning 'JAVA_HOME is not set — androiddeployqt/Gradle need JDK 17.'
 }
 
-$triplet = if ($Abi -eq 'arm64-v8a') { 'arm64-android' } else { 'x86_64-android' }
+$triplet = 'arm64-android'
 $prefixArgs = @("-DCMAKE_PREFIX_PATH=$QtDir")
 if ($BotanDir) {
     Require-Path $BotanDir 'Botan_DIR'
