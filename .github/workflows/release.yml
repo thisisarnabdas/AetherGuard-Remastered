@@ -1,11 +1,13 @@
-name: Release (Windows + Linux)
+name: Release (Windows + Linux + Android)
 
-# Single pipeline: build Windows (MSYS2) and Linux (Anylinux-AppImages /
-# sharun in an Arch container), then publish ONE GitHub Release containing
-# both platforms' assets:
+# Single pipeline: build Windows (MSYS2), Linux (Anylinux-AppImages /
+# sharun in an Arch container) and Android APKs (Qt Android kit + NDK,
+# Botan via vcpkg), then publish ONE GitHub Release containing all
+# platforms' assets:
 #   AetherGuard-<version>-windows-x64.exe   (NSIS installer)
 #   AetherGuard-<version>-windows-x64.zip   (portable)
 #   AetherGuard-<version>-x86_64.AppImage   (+ .zsync)
+#   AetherGuard-<version>-android-arm64-v8a.apk / -android-x86_64.apk
 # under the rolling tag v<version> (updated in place on every main build).
 
 on:
@@ -13,7 +15,7 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    # Weekly rebuild so the bundled Syncthing is always the latest release
+    # Weekly rebuild so Qt/Botan toolchains stay current
     - cron: "0 6 * * 1"
 
 permissions:
@@ -29,7 +31,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Qt + Botan (MSYS2 UCRT64)
         uses: msys2/setup-msys2@v2
         with:
@@ -75,7 +77,7 @@ jobs:
           cd build-windows && cpack -G ZIP
           echo "=== zip done ==="
           ls -lh AetherGuard-*-windows-x64.*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: AetherGuard-windows
           path: build-windows/AetherGuard-*-windows-x64.*
@@ -98,19 +100,98 @@ jobs:
           name: AppImage-x86_64
           path: dist
 
+  android:
+    name: Android APK (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            triplet: arm64-android
+            qt_arch: android_arm64_v8a
+          - abi: x86_64
+            triplet: x86_64-android
+            qt_arch: android_x86_64
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      # Direct sdkmanager install (the runner image ships the SDK +
+      # cmdline tools; this also avoids a Node-20-era setup action).
+      - name: Install Android SDK packages + NDK
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264"
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/26.3.11579264" >> "$GITHUB_ENV"
+          ls "$ANDROID_SDK_ROOT/ndk/26.3.11579264/build/cmake/android.toolchain.cmake"
+      - name: Install Qt (Android ${{ matrix.qt_arch }})
+        id: qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          target: 'android'
+          arch: ${{ matrix.qt_arch }}
+      - name: Fetch vcpkg
+        uses: actions/checkout@v5
+        with:
+          repository: microsoft/vcpkg
+          path: vcpkg
+      - name: Build Botan (${{ matrix.triplet }})
+        run: |
+          ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          ./vcpkg/vcpkg install botan:${{ matrix.triplet }} --triplet ${{ matrix.triplet }}
+      - name: Configure + build APK
+        run: |
+          # install-qt-action v4 exposes `qt-root-dir` (the old `qtPath`
+          # output no longer exists); resolve defensively either way.
+          QT_PATH="${{ steps.qt.outputs.qt-root-dir }}"
+          if [ ! -d "$QT_PATH/lib/cmake/Qt6" ] && [ -d "$QT_PATH/${{ matrix.qt_arch }}/lib/cmake/Qt6" ]; then
+            QT_PATH="$QT_PATH/${{ matrix.qt_arch }}"
+          fi
+          if [ ! -d "$QT_PATH/lib/cmake/Qt6" ]; then
+            FOUND=$(find "$HOME/Qt" -name Qt6Config.cmake -path "*${{ matrix.qt_arch }}*" 2>/dev/null | head -1)
+            QT_PATH=$(dirname "$(dirname "$(dirname "$(dirname "$FOUND")")")")
+          fi
+          echo "Qt Android kit: $QT_PATH"
+          ls "$QT_PATH/lib/cmake/Qt6/Qt6Config.cmake"
+          cmake -S . -B build-android/${{ matrix.abi }} -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} \
+            -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_PATH;$PWD/vcpkg_installed/${{ matrix.triplet }}"
+          cmake --build build-android/${{ matrix.abi }} --target aetherguard -j
+          find build-android -name '*.apk' -exec ls -lh {} \;
+      - name: Name + upload APK
+        run: |
+          VERSION=$(grep -m1 -A1 '^project(AetherGuard' CMakeLists.txt | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          APK=$(find build-android -name '*.apk' | head -1)
+          cp "$APK" "AetherGuard-$VERSION-android-${{ matrix.abi }}.apk"
+          ls -lh AetherGuard-$VERSION-android-${{ matrix.abi }}.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: AetherGuard-android-${{ matrix.abi }}
+          path: AetherGuard-*-android-${{ matrix.abi }}.apk
+
   release:
     name: Publish unified Release
-    needs: [windows, linux]
-    if: ${{ !cancelled() && github.ref_name == 'main' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    needs: [windows, linux, android]
+    if: ${{ !cancelled() && github.ref_name == 'main' && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           pattern: "*"
           path: dist
           merge-multiple: true
-      - name: Publish GitHub Release (rolling v<version>, Windows + Linux)
+      - name: Publish GitHub Release (rolling v<version>, Windows + Linux + Android)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -118,7 +199,7 @@ jobs:
           TAG="v$VERSION"
           echo "Releasing $TAG with assets:"
           ls -lh dist/
-          ASSETS=$(ls dist/AetherGuard-*-windows-x64.exe dist/AetherGuard-*-windows-x64.zip dist/AetherGuard-*-x86_64.AppImage dist/AetherGuard-*-x86_64.AppImage.zsync 2>/dev/null)
+          ASSETS=$(ls dist/AetherGuard-*-windows-x64.exe dist/AetherGuard-*-windows-x64.zip dist/AetherGuard-*-x86_64.AppImage dist/AetherGuard-*-x86_64.AppImage.zsync dist/AetherGuard-*-android-*.apk 2>/dev/null)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" $ASSETS --clobber
           else

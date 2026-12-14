@@ -26,10 +26,12 @@ endif()
 # Built against Qt 6.12; 6.8+ is sufficient for every API used, which keeps
 # the Linux (Arch) build working on slightly older distro Qt releases.
 # Android kits have no Qt Test module in the app build (tests stay desktop).
+# (No QtXml: nothing in src/, qml/ or tests/ uses it — don't link what
+# the app doesn't need, on either platform.)
 if(ANDROID)
-    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network Xml Concurrent)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network Concurrent)
 else()
-    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network Xml Concurrent Test)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network Concurrent Test)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -67,7 +69,7 @@ add_library(AetherGuard::core ALIAS aetherguard_core)
 target_include_directories(aetherguard_core PUBLIC src)
 target_link_libraries(aetherguard_core
     PUBLIC
-        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network Qt6::Xml Qt6::Concurrent)
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network Qt6::Concurrent)
 if(DEFINED Botan_FOUND AND Botan_FOUND)
     # Config-file build provides Botan::Botan
     if(TARGET Botan::Botan)
@@ -121,6 +123,26 @@ if(ANDROID)
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_MIN_SDK_VERSION 26
         QT_ANDROID_TARGET_SDK_VERSION 35)
+    # Release signing (optional): set QT_ANDROID_KEYSTORE_PATH /
+    # _ALIAS / _PASSCODE in the environment and androiddeployqt will
+    # sign with that keystore instead of generating a debug one.
+    if(DEFINED ENV{QT_ANDROID_KEYSTORE_PATH})
+        set_target_properties(aetherguard PROPERTIES
+            QT_ANDROID_KEYSTORE_PATH "$ENV{QT_ANDROID_KEYSTORE_PATH}"
+            QT_ANDROID_KEYSTORE_ALIAS "$ENV{QT_ANDROID_KEYSTORE_ALIAS}"
+            QT_ANDROID_KEYSTORE_PASSCODE "$ENV{QT_ANDROID_KEYSTORE_PASSCODE}")
+    endif()
+    # OpenSSL for QSslSocket: the Qt Android package does not bundle
+    # libssl/libcrypto, and the sync engine is TLS-only — without these
+    # the APK has no working TLS backend on most devices (Qt docs:
+    # "Adding OpenSSL Support for Android", KDAB android_openssl).
+    include(FetchContent)
+    FetchContent_Declare(android_openssl
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        URL https://github.com/KDAB/android_openssl/archive/refs/heads/master.zip)
+    FetchContent_MakeAvailable(android_openssl)
+    include("${android_openssl_SOURCE_DIR}/android_openssl.cmake")
+    add_android_openssl_libraries(aetherguard)
     # If Botan was built shared for Android, bundle its .so in the APK.
     # (The documented vcpkg triplets build it static, so this is a no-op
     # for the standard setup.)
@@ -331,6 +353,10 @@ include(CTest)
 if(BUILD_TESTING AND NOT ANDROID)
     add_executable(aetherguard_tests tests/tst_aetherguard.cpp)
     target_link_libraries(aetherguard_tests PRIVATE aetherguard_core Qt6::Test)
+    # Lets tests open committed fixtures (tests/fixtures/*.agvault)
+    # regardless of the build/test working directory.
+    target_compile_definitions(aetherguard_tests PRIVATE
+        AETHERGUARD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME aetherguard_tests COMMAND aetherguard_tests)
     # MSYS2 layouts keep plugins under share/qt6/plugins; lib/qt6 also works
     # for official Qt installs. The path-list separator is ';' on Windows

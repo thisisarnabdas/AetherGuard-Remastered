@@ -101,7 +101,9 @@ Item {
     ColumnLayout {
         id: card
         x: Math.max(0, (parent.width - width) / 2)
-        y: 24
+        // Centred when it fits (desktop), top-anchored + scrollable on
+        // short/phone screens and when the soft keyboard is up.
+        y: Math.max(24, (root.height - implicitHeight) / 2)
         width: Math.min(440, root.width - 32)
         spacing: 14
         opacity: 0

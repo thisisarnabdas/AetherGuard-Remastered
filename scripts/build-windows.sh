@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MSYS2 UCRT64 build (Qt 6.12 + Botan 3) -> build-windows/AetherGuard.exe
-# with windeployqt runtime and bundled syncthing.exe, then CPack NSIS/ZIP.
+# with windeployqt runtime (sync is built into the app), then CPack NSIS/ZIP.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH=/ucrt64/bin:$PATH

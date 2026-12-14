@@ -550,12 +550,18 @@ QString VaultSyncEngine::deviceName() const
             name = QStringLiteral("Android device");
 #endif
     }
-    return name;
+    return name.left(64); // HELLO frame carries a u16 length; see setter
 }
 
 void VaultSyncEngine::setDeviceName(const QString &name)
 {
-    m_settings->setValue(QStringLiteral("syncEngine/deviceName"), name.trimmed());
+    // The name travels in the HELLO frame as a length-prefixed UTF-8
+    // string (u16 length; see also deviceName()) and in LAN beacons as
+    // a '|'-separated field; keep it bounded and separator-free.
+    QString clean = name.trimmed().left(64);
+    clean.replace(QLatin1Char('|'), QLatin1Char('-'));
+    clean.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    m_settings->setValue(QStringLiteral("syncEngine/deviceName"), clean);
     emit deviceNameChanged();
 }
 
@@ -705,6 +711,12 @@ void VaultSyncEngine::startEngine()
         setStatus(tr("Could not initialise device identity"));
         return;
     }
+    if (!QSslSocket::supportsSsl()) {
+        // E.g. an Android build without bundled OpenSSL libs: TLS peer
+        // sync/discovery cannot work, so say so instead of spinning.
+        setStatus(tr("Sync unavailable: no TLS backend on this device"));
+        return;
+    }
     m_server->setSslConfiguration(serverTlsConfig());
     if (!m_server->listen(QHostAddress::AnyIPv4, quint16(m_listenPort))) {
         // Port busy (maybe our own previous instance's listener died with
@@ -843,15 +855,23 @@ void VaultSyncEngine::onLanBeacon(const QByteArray &data, const QHostAddress &fr
 // --- Global discovery -------------------------------------------------------------
 
 namespace {
-QSslConfiguration pinnedServerConfig(const QSslCertificate & /*unused*/,
-                                     const QByteArray &certPem,
+// Sets the local certificate only when the PEM actually parses (instead
+// of value(0)'s default-constructed empty certificate on parse failure).
+void setLocalCert(QSslConfiguration &cfg, const QByteArray &pem)
+{
+    const QList<QSslCertificate> certs = QSslCertificate::fromData(pem);
+    if (!certs.isEmpty())
+        cfg.setLocalCertificate(certs.first());
+}
+
+QSslConfiguration pinnedServerConfig(const QByteArray &certPem,
                                      const QByteArray &keyPem,
                                      bool withClientCert)
 {
     QSslConfiguration cfg = QSslConfiguration::defaultConfiguration();
     cfg.setPeerVerifyMode(QSslSocket::QueryPeer);
     if (withClientCert) {
-        cfg.setLocalCertificate(QSslCertificate::fromData(certPem).value(0));
+        setLocalCert(cfg, certPem);
         cfg.setPrivateKey(QSslKey(keyPem, QSsl::Ec, QSsl::Pem, QSsl::PrivateKey));
     }
     return cfg;
@@ -864,7 +884,7 @@ void VaultSyncEngine::httpsRequest(
     std::function<void(int, const QMap<QString, QString> &, const QByteArray &)> cb)
 {
     auto *ssl = new QSslSocket(this);
-    ssl->setSslConfiguration(pinnedServerConfig({}, m_certPem, m_keyPem, true));
+    ssl->setSslConfiguration(pinnedServerConfig(m_certPem, m_keyPem, true));
     auto buf = std::make_shared<QByteArray>();
     auto done = std::make_shared<bool>(false);
     auto finish = [this, ssl, cb, done](int code,
@@ -1087,7 +1107,7 @@ void VaultSyncEngine::joinRelays()
         if (already)
             continue;
         auto *ssl = new QSslSocket(this);
-        QSslConfiguration cfg = pinnedServerConfig({}, m_certPem, m_keyPem, true);
+        QSslConfiguration cfg = pinnedServerConfig(m_certPem, m_keyPem, true);
         ssl->setSslConfiguration(cfg);
         auto *conn = new Conn{ssl, relayId, true, {}, {}, false, {}, {}, 0,
                               QStringLiteral("Relay")};
@@ -1221,7 +1241,7 @@ void VaultSyncEngine::relayConnect(const QString &peerId)
         return;
     const QUrl u(m_relayPool.first());
     auto *ssl = new QSslSocket(this);
-    QSslConfiguration cfg = pinnedServerConfig({}, m_certPem, m_keyPem, true);
+    QSslConfiguration cfg = pinnedServerConfig(m_certPem, m_keyPem, true);
     ssl->setSslConfiguration(cfg);
     connect(ssl, &QSslSocket::encrypted, this, [this, ssl, peerId] {
         QByteArray body;
@@ -1283,7 +1303,7 @@ QSslConfiguration VaultSyncEngine::clientTlsConfig() const
     QSslConfiguration cfg;
     cfg.setProtocol(QSsl::TlsV1_2OrLater);
     cfg.setPeerVerifyMode(QSslSocket::QueryPeer);
-    cfg.setLocalCertificate(QSslCertificate::fromData(m_certPem).value(0));
+    setLocalCert(cfg, m_certPem);
     cfg.setPrivateKey(QSslKey(m_keyPem, QSsl::Ec, QSsl::Pem, QSsl::PrivateKey));
     return cfg;
 }
@@ -1293,7 +1313,7 @@ QSslConfiguration VaultSyncEngine::serverTlsConfig() const
     QSslConfiguration cfg;
     cfg.setProtocol(QSsl::TlsV1_2OrLater);
     cfg.setPeerVerifyMode(QSslSocket::QueryPeer);
-    cfg.setLocalCertificate(QSslCertificate::fromData(m_certPem).value(0));
+    setLocalCert(cfg, m_certPem);
     cfg.setPrivateKey(QSslKey(m_keyPem, QSsl::Ec, QSsl::Pem, QSsl::PrivateKey));
     return cfg;
 }
@@ -1493,7 +1513,7 @@ void VaultSyncEngine::handleMessage(Conn *conn, quint8 type, const QByteArray &p
             peer.sha256.clear();
         peer.size = qint64(getU64(payload, 32));
         peer.mtimeSecs = qint64(getU64(payload, 40));
-        maybeSyncWithPeer(conn->peerId, peer, conn);
+        maybeSyncWithPeer(peer, conn);
         break;
     }
     case kMsgGet: {
@@ -1566,8 +1586,7 @@ void VaultSyncEngine::handleMessage(Conn *conn, quint8 type, const QByteArray &p
     }
 }
 
-void VaultSyncEngine::maybeSyncWithPeer(const QString &peerId, const SyncIndex &peer,
-                                        Conn *conn)
+void VaultSyncEngine::maybeSyncWithPeer(const SyncIndex &peer, Conn *conn)
 {
     m_localIndex = currentIndex();
     const SyncDecision decision = decideSync(m_localIndex, peer, m_baselineSha);

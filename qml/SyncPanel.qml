@@ -14,7 +14,8 @@ Drawer {
     edge: Qt.RightEdge
     modal: true
     interactive: false
-    width: 420
+    // Full-width drawer on phones (the pairing UI must scroll there).
+    width: Math.min(420, parent ? parent.width * 0.94 : 420)
     padding: 22
 
     background: Rectangle {
@@ -23,7 +24,15 @@ Drawer {
         border.color: Theme.border
     }
 
-    contentItem: ColumnLayout {
+    contentItem: Flickable {
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        contentHeight: drawerCol.implicitHeight + 8
+        contentWidth: width
+
+    ColumnLayout {
+        id: drawerCol
+        width: parent.width
         spacing: 14
 
         RowLayout {
@@ -305,4 +314,5 @@ Drawer {
             Layout.fillWidth: true
         }
     }
+    } // Flickable
 }

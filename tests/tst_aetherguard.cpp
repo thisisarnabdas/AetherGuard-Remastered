@@ -2,6 +2,7 @@
 #include "PasswordGenerator.h"
 #include "Totp.h"
 #include "Vault.h"
+#include "VaultManager.h"
 #include "VaultSyncEngine.h"
 
 #include <QEventLoop>
@@ -42,6 +43,8 @@ private slots:
     void syncLoopbackTransfer();
     void tlsClientCertPresented();
     void vaultBackwardCompat();
+    void vaultFixtureOpens();
+    void vaultTagsCommaSplit();
 };
 
 namespace {
@@ -534,6 +537,76 @@ void TstAetherGuard::vaultBackwardCompat()
     const SecureBytes pw = toSecureBytes(QStringLiteral("correct horse battery staple"));
     OpenedVault opened = openVaultFile(path, pw);
     QVERIFY(opened.data.entries.size() >= 2);
+}
+
+void TstAetherGuard::vaultFixtureOpens()
+{
+    // Cross-version / cross-platform format proof: this .agvault was
+    // written by the desktop smoke build (production KDF params:
+    // 64 MiB / 3 iterations / 4 lanes, random salt+keys) and must open
+    // byte-identically on every platform — the format is big-endian
+    // with all parameters in the header, and sync moves these exact
+    // bytes between Windows/Linux/Android. Password is the smoke
+    // driver's throwaway passphrase; contents are fake entries.
+    const QString path = QStringLiteral(AETHERGUARD_SOURCE_DIR)
+                         + QStringLiteral("/tests/fixtures/smoke.agvault");
+    QVERIFY2(QFileInfo::exists(path), qPrintable(path));
+    const SecureBytes pw = toSecureBytes(QStringLiteral("correct horse battery staple"));
+    OpenedVault opened = openVaultFile(path, pw);
+    QCOMPARE(opened.data.entries.size(), 2);
+
+    const Entry &github = opened.data.entries.at(0);
+    QCOMPARE(github.title, QStringLiteral("GitHub"));
+    QCOMPARE(github.username, QStringLiteral("arnab@example.com"));
+    QCOMPARE(toString(github.password), QStringLiteral("Tr7$kQ9!mZ2#vL8p"));
+    QCOMPARE(github.url, QStringLiteral("https://github.com"));
+    QCOMPARE(github.totpSecret, QStringLiteral("JBSWY3DPEHPK3PXP"));
+    QVERIFY(github.favorite);
+    // The fixture was written before the parseTags fix (QString variants
+    // reported canConvert<QStringList>), so the smoke driver's
+    // "dev, important" string was stored as a single tag. New saves
+    // split on commas again; the fixture guards the on-disk format.
+    QCOMPARE(github.tags, QStringList({QStringLiteral("dev, important")}));
+
+    const Entry &bank = opened.data.entries.at(1);
+    QCOMPARE(bank.title, QStringLiteral("Bank"));
+    QCOMPARE(toString(bank.password), QStringLiteral("9fK2!xQw"));
+
+    // Wrong password must fail (no oracle distinguishing corruption).
+    const SecureBytes wrong = toSecureBytes(QStringLiteral("correct horse battery staple!"));
+    QVERIFY_THROWS_EXCEPTION(std::exception, openVaultFile(path, wrong));
+}
+
+void TstAetherGuard::vaultTagsCommaSplit()
+{
+    // Regression: tags entered as one comma-separated string (the QML
+    // editor) must split into individual tags. A QString QVariant
+    // reports canConvert<QStringList>() == true, which previously
+    // short-circuited the split and stored one "dev, important" tag.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    VaultManager vm;
+    vm.createVault(dir.path() + QStringLiteral("/tags.agvault"),
+                   QStringLiteral("correct horse battery staple"));
+    QTRY_VERIFY_WITH_TIMEOUT(vm.unlocked(), 30000);
+
+    QVariantMap fields;
+    fields[QStringLiteral("title")] = QStringLiteral("TagsTest");
+    fields[QStringLiteral("tags")] = QStringLiteral("dev, important , ,ops");
+    const QString id = vm.addEntry(fields);
+    QVERIFY(!id.isEmpty());
+    QCOMPARE(vm.entryData(id, false).value(QStringLiteral("tags")).toStringList(),
+             QStringList({QStringLiteral("dev"), QStringLiteral("important"),
+                          QStringLiteral("ops")}));
+
+    // A real QStringList variant is still taken as-is.
+    QVariantMap fields2;
+    fields2[QStringLiteral("title")] = QStringLiteral("TagsTest2");
+    fields2[QStringLiteral("tags")] = QStringList({QStringLiteral("x"), QStringLiteral("y")});
+    const QString id2 = vm.addEntry(fields2);
+    QCOMPARE(vm.entryData(id2, false).value(QStringLiteral("tags")).toStringList(),
+             QStringList({QStringLiteral("x"), QStringLiteral("y")}));
+    vm.lock();
 }
 
 #include "tst_aetherguard.moc"

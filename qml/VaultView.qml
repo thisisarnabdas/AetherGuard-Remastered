@@ -718,8 +718,9 @@ Item {
 
             // Detail / editor pane
             Rectangle {
+                visible: !root.compact || root.mobilePage === 1
                 Layout.fillWidth: true
-                Layout.minimumWidth: 280
+                Layout.minimumWidth: root.compact ? 0 : 280
                 Layout.fillHeight: true
                 color: Theme.surface
                 Rectangle {
@@ -757,12 +758,18 @@ Item {
                             root.editing = false;
                             if (id !== "")
                                 root.select(id);
+                            else if (root.compact)
+                                root.mobilePage = 1;
                             root.toastRequested(qsTr("Entry saved"));
                         }
                         onCancelled: {
                             root.editing = false;
                             if (root.selectedId === "")
                                 root.select("");
+                            // Compact: back to the list for a discarded
+                            // new entry, to the detail for a cancelled edit.
+                            if (root.compact)
+                                root.mobilePage = root.selectedId === "" ? 0 : 1;
                         }
                     }
                 }
@@ -780,12 +787,51 @@ Item {
                         font.pixelSize: 15
                     }
                     Text {
+                        visible: !root.compact
                         Layout.alignment: Qt.AlignHCenter
                         text: qsTr("Ctrl+N new · Ctrl+F search · Ctrl+L lock")
                         color: Theme.textDim
                         font.pixelSize: 12
                     }
                 }
+            }
+        }
+    }
+
+    // Compact-mode overflow menu (Generator / Settings / Lock).
+    Popup {
+        id: moreMenu
+        parent: root
+        x: root.width - width - 12
+        y: 70
+        width: 220
+        padding: 12
+        modal: true
+        focus: true
+        background: Rectangle {
+            radius: Theme.radius
+            color: Theme.surface
+            border.width: 1
+            border.color: Theme.border
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            AppButton {
+                Layout.fillWidth: true
+                label: qsTr("Generator")
+                variant: "ghost"
+                onClicked: { moreMenu.close(); standaloneGenerator.open(); }
+            }
+            AppButton {
+                Layout.fillWidth: true
+                label: qsTr("Settings")
+                variant: "ghost"
+                onClicked: { moreMenu.close(); settingsDialog.open(); }
+            }
+            AppButton {
+                Layout.fillWidth: true
+                label: qsTr("Lock")
+                onClicked: { moreMenu.close(); vaultManager.lock(); }
             }
         }
     }

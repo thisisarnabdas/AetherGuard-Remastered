@@ -32,7 +32,7 @@ Popup {
 
     modal: true
     focus: true
-    width: 460
+    width: Math.min(460, parent ? parent.width * 0.94 : 460)
     height: implicitHeight
     anchors.centerIn: parent
     padding: 22

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Builds the Android APK (one ABI per run) with the NDK Clang toolchain,
+# a Qt 6.8+ Android kit and a Botan 3 build for the same ABI.
+# POSIX counterpart of scripts/build-android.ps1 — see docs/android.md.
+#
+# Environment:
+#   QT_ANDROID_DIR   Qt Android kit dir (e.g. ~/Qt/6.12.0/android_arm64_v8a)
+#   ANDROID_NDK_ROOT NDK root (or ANDROID_SDK_ROOT with an ndk/ bundle)
+#   VCPKG_ROOT       vcpkg checkout (installed/<triplet> is searched)
+#   JAVA_HOME        JDK 17 (needed by androiddeployqt/Gradle)
+# Args:
+#   --abi arm64-v8a|x86_64   --api 26   --botan-dir <dir>   --type Release
+set -euo pipefail
+
+ABI="${ANDROID_ABI:-arm64-v8a}"
+API=26
+BUILD_TYPE=Release
+BOTAN_DIR_ARG=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --abi) ABI="$2"; shift 2 ;;
+        --api) API="$2"; shift 2 ;;
+        --type) BUILD_TYPE="$2"; shift 2 ;;
+        --botan-dir) BOTAN_DIR_ARG="$2"; shift 2 ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+
+case "$ABI" in
+    arm64-v8a) TRIPLET=arm64-android; QT_ARCH=android_arm64_v8a ;;
+    x86_64)    TRIPLET=x86_64-android; QT_ARCH=android_x86_64 ;;
+    *) echo "unsupported ABI: $ABI" >&2; exit 2 ;;
+esac
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+fail() { echo "error: $*" >&2; exit 1; }
+
+NDK_DIR="${ANDROID_NDK_ROOT:-}"
+if [ -z "$NDK_DIR" ] && [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+    NDK_DIR="$(ls -d "$ANDROID_SDK_ROOT"/ndk/*/ 2>/dev/null | sort -V | tail -1)"
+fi
+[ -n "$NDK_DIR" ] && [ -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ] \
+    || fail "Android NDK not found (set ANDROID_NDK_ROOT). See docs/android.md."
+
+QT_DIR="${QT_ANDROID_DIR:-}"
+if [ -z "$QT_DIR" ]; then
+    QT_DIR="$(ls -d "$HOME"/Qt/*/"$QT_ARCH" /opt/Qt/*/"$QT_ARCH" 2>/dev/null | head -1)"
+fi
+[ -n "$QT_DIR" ] && [ -d "$QT_DIR/lib/cmake/Qt6" ] \
+    || fail "Qt Android kit for $ABI not found (set QT_ANDROID_DIR)."
+
+PREFIX_ARGS=(-DCMAKE_PREFIX_PATH="$QT_DIR")
+if [ -n "$BOTAN_DIR_ARG" ]; then
+    PREFIX_ARGS+=(-DBotan_DIR="$BOTAN_DIR_ARG")
+else
+    BOTAN_PREFIX=""
+    for cand in "$ROOT/vcpkg_installed/$TRIPLET" "${VCPKG_ROOT:-}/installed/$TRIPLET"; do
+        if [ -d "$cand/lib/cmake" ]; then BOTAN_PREFIX="$cand"; break; fi
+    done
+    [ -n "$BOTAN_PREFIX" ] \
+        || fail "Botan 3 for $TRIPLET not found. Run: vcpkg install botan:$TRIPLET --triplet $TRIPLET (or pass --botan-dir)."
+    PREFIX_ARGS+=(-DCMAKE_PREFIX_PATH="$BOTAN_PREFIX")
+fi
+
+command -v cmake >/dev/null || fail "cmake not found in PATH"
+command -v ninja >/dev/null || fail "ninja not found in PATH"
+[ -n "${JAVA_HOME:-}" ] || echo "warning: JAVA_HOME unset — androiddeployqt/Gradle need JDK 17." >&2
+
+BUILD_DIR="build-android/$ABI"
+cmake -S . -B "$BUILD_DIR" -G Ninja \
+    "-DCMAKE_TOOLCHAIN_FILE=$NDK_DIR/build/cmake/android.toolchain.cmake" \
+    "-DANDROID_ABI=$ABI" \
+    "-DANDROID_PLATFORM=android-$API" \
+    "-DCMAKE_BUILD_TYPE=$BUILD_TYPE" \
+    "${PREFIX_ARGS[@]}"
+
+cmake --build "$BUILD_DIR" --target aetherguard -j
+
+APK="$(find "$BUILD_DIR" -name '*.apk' -newer "$BUILD_DIR/CMakeCache.txt" 2>/dev/null | head -1)"
+[ -n "$APK" ] || APK="$(find "$BUILD_DIR" -name '*.apk' | head -1)"
+[ -n "$APK" ] || fail "No APK produced under $BUILD_DIR"
+echo ""
+echo "APK built: $ROOT/$APK"
+echo "Install with:  adb install -r \"$ROOT/$APK\""

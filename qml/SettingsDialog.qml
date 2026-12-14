@@ -9,11 +9,13 @@ Popup {
     id: root
 
     property string tab: "security"
+    readonly property bool compact: width < 600
 
     modal: true
     focus: true
-    width: 720
-    height: 540
+    // Clamped to the window so the dialog fits phones as well as desktop.
+    width: Math.min(720, parent ? parent.width * 0.96 : 720)
+    height: Math.min(540, parent ? parent.height * 0.94 : 540)
     anchors.centerIn: parent
     padding: 0
 
@@ -21,14 +23,57 @@ Popup {
         radius: Theme.radius
         color: Theme.surface
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.borde
     }
 
-    contentItem: RowLayout {
+    // Compact screens stack a horizontal tab bar above the pages;
+    // desktop keeps the left tab rail.
+    contentItem: ColumnLayout {
+        spacing: 0
+
+        Flow {
+            visible: root.compact
+            Layout.fillWidth: true
+            spacing: 6
+            Layout.margins: 12
+            Repeater {
+                model: [
+                    { key: "security", label: qsTr("Security") },
+                    { key: "appearance", label: qsTr("Appearance") },
+                    { key: "vault", label: qsTr("Vault") },
+                    { key: "sync", label: qsTr("Sync") },
+                    { key: "about", label: qsTr("About") }
+                ]
+                Rectangle {
+                    required property var modelData
+                    implicitWidth: chipText.implicitWidth + 24
+                    height: Theme.touchHeightCompact
+                    radius: height / 2
+                    color: root.tab === modelData.key ? Theme.primary : Theme.surface2
+                    Text {
+                        id: chipText
+                        anchors.centerIn: parent
+                        text: modelData.label
+                        color: root.tab === modelData.key ? "#ffffff" : Theme.textSub
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.tab = modelData.key
+                    }
+                }
+            }
+        }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         spacing: 0
 
         // Tab rail
         Rectangle {
+            visible: !root.compact
             Layout.preferredWidth: 168
             Layout.fillHeight: true
             color: Theme.surface2
@@ -66,7 +111,7 @@ Popup {
                         Text {
                             anchors.left: parent.left
                             anchors.leftMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenter: parent.verticalCente
                             text: modelData.label
                             color: root.tab === modelData.key ? "#ffffff" : Theme.textSub
                             font.pixelSize: 13
@@ -74,7 +119,7 @@ Popup {
                         }
                         MouseArea {
                             anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.PointingHandCurso
                             onClicked: root.tab = modelData.key
                         }
                     }
@@ -95,10 +140,17 @@ Popup {
             Layout.fillHeight: true
 
             // ---------- Security ----------
-            ColumnLayout {
+            Flickable {
                 visible: root.tab === "security"
                 anchors.fill: parent
-                anchors.margins: 24
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentHeight: secCol.implicitHeight + 48
+            ColumnLayout {
+                id: secCol
+                x: root.compact ? 12 : 24
+                y: 24
+                width: parent.width - (root.compact ? 24 : 48)
                 spacing: 16
 
                 Text {
@@ -145,7 +197,7 @@ Popup {
                                 }
                                 MouseArea {
                                     anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.PointingHandCurso
                                     onClicked: vaultManager.autoLockMinutes = modelData.value
                                 }
                             }
@@ -189,7 +241,7 @@ Popup {
                                 }
                                 MouseArea {
                                     anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
+                                    cursorShape: Qt.PointingHandCurso
                                     onClicked: vaultManager.clipboardClearSeconds = modelData.value
                                 }
                             }
@@ -207,18 +259,27 @@ Popup {
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSoft }
 
                 Text {
+                    visible: !root.compact
                     text: qsTr("Keyboard: Ctrl+L lock · Ctrl+N new entry · Ctrl+F search")
                     color: Theme.textDim
                     font.pixelSize: 12
                 }
                 Item { Layout.fillHeight: true }
             }
+            }
 
             // ---------- Appearance ----------
-            ColumnLayout {
+            Flickable {
                 visible: root.tab === "appearance"
                 anchors.fill: parent
-                anchors.margins: 24
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentHeight: appCol.implicitHeight + 48
+            ColumnLayout {
+                id: appCol
+                x: root.compact ? 12 : 24
+                y: 24
+                width: parent.width - (root.compact ? 24 : 48)
                 spacing: 16
 
                 Text {
@@ -277,12 +338,20 @@ Popup {
                 }
                 Item { Layout.fillHeight: true }
             }
+            }
 
             // ---------- Vault ----------
-            ColumnLayout {
+            Flickable {
                 visible: root.tab === "vault"
                 anchors.fill: parent
-                anchors.margins: 24
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentHeight: vaultCol.implicitHeight + 48
+            ColumnLayout {
+                id: vaultCol
+                x: root.compact ? 12 : 24
+                y: 24
+                width: parent.width - (root.compact ? 24 : 48)
                 spacing: 14
 
                 Text {
@@ -379,12 +448,20 @@ Popup {
                 }
                 Item { Layout.fillHeight: true }
             }
+            }
 
             // ---------- Sync ----------
-            ColumnLayout {
+            Flickable {
                 visible: root.tab === "sync"
                 anchors.fill: parent
-                anchors.margins: 24
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentHeight: syncCol.implicitHeight + 48
+            ColumnLayout {
+                id: syncCol
+                x: root.compact ? 12 : 24
+                y: 24
+                width: parent.width - (root.compact ? 24 : 48)
                 spacing: 14
 
                 Text {
@@ -426,12 +503,20 @@ Popup {
                 }
                 Item { Layout.fillHeight: true }
             }
+            }
 
             // ---------- About ----------
-            ColumnLayout {
+            Flickable {
                 visible: root.tab === "about"
                 anchors.fill: parent
-                anchors.margins: 24
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentHeight: aboutCol.implicitHeight + 48
+            ColumnLayout {
+                id: aboutCol
+                x: root.compact ? 12 : 24
+                y: 24
+                width: parent.width - (root.compact ? 24 : 48)
                 spacing: 12
 
                 RowLayout {
@@ -454,7 +539,7 @@ Popup {
                 }
 
                 Text {
-                    text: qsTr("A complete from-scratch rewrite of the original AetherGuard (Flask/Python) as modern C++ with a Qt 6 QML interface. Wayland-native on Linux, Windows and Linux builds, no telemetry, no accounts.")
+                    text: qsTr("A complete from-scratch rewrite of the original AetherGuard (Flask/Python) as modern C++ with a Qt 6 QML interface. Windows, Linux and Android builds, no telemetry, no accounts.")
                     color: Theme.textSub
                     font.pixelSize: 13
                     wrapMode: Text.Wrap
@@ -483,7 +568,9 @@ Popup {
                 }
                 Item { Layout.fillHeight: true }
             }
+            }
         }
+    }
     }
 
     FileDialog {

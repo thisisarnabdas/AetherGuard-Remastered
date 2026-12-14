@@ -22,7 +22,10 @@ constexpr const char *kSettingsOrg = "security/autolockMinutes";
 
 QStringList parseTags(const QVariant &v)
 {
-    if (v.canConvert<QStringList>())
+    // NB: a QString variant also reports canConvert<QStringList>() (as a
+    // single-element list), so test the held type instead — the QML
+    // editor passes tags as one comma-separated string.
+    if (v.typeId() == QMetaType::QStringList || v.typeId() == QMetaType::QVariantList)
         return v.toStringList();
     const QString s = v.toString();
     QStringList out;

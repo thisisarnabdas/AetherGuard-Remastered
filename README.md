@@ -5,7 +5,7 @@
 ### Your passwords, kept only on your devices. 🔒
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Windows%20%7C%20Linux-7F52FF)](https://github.com/thisisarnabdas/AetherGuard-Remastered)
+[![Platform](https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20Android-7F52FF)](https://github.com/thisisarnabdas/AetherGuard-Remastered)
 [![Qt](https://img.shields.io/badge/Qt-6.12-41CD52)](https://www.qt.io/)
 [![Crypto](https://img.shields.io/badge/Argon2id%20%2B%20AES--256--GCM-FF6B6B)](https://botan.randombit.net/)
 [![No telemetry](https://img.shields.io/badge/Telemetry-None-success)](https://github.com/thisisarnabdas/AetherGuard-Remastered)
@@ -59,7 +59,7 @@ to be faster, safer, and genuinely beautiful. ✨
 - 🎨 Animated dark-violet interface (toggle animations off if you like it snappy-still)
 - ⌨️ Shortcuts: `Ctrl+L` lock · `Ctrl+N` new entry · `Ctrl+F` search
 - 🔒 **Auto-lock** after inactivity, optional tray icon with quick-lock
-- 🪟 **Windows + Linux**, Wayland-native on Linux
+- 🪟 **Windows + Linux + Android** — same Qt/QML app, touch layout on phones (see [docs/android.md](docs/android.md)), Wayland-native on Linux
 - 🆓 **Free & open source (GPL-3.0)** — audit every line
 
 ---
@@ -75,6 +75,9 @@ to be faster, safer, and genuinely beautiful. ✨
 
 ### 🐧 Linux
 Grab **`AetherGuard-<version>-x86_64.AppImage`** from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases), make it executable, run it. Built with the [Anylinux-AppImages](https://github.com/pkgforge-dev/Anylinux-AppImages) system (sharun) — every library bundled, works on any distro (glibc or musl), Wayland included. 🐧✨
+
+### 🤖 Android
+Grab **`AetherGuard-<version>-android-arm64-v8a.apk`** (phones) or **`AetherGuard-<version>-android-x86_64.apk`** (emulators) from [Releases](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases) and sideload it. Your vault lives in AetherGuard's private app storage; pick an existing `.agvault` on the lock screen to import it, then pair with your other devices by Device ID to sync. Full details + source build instructions: [docs/android.md](docs/android.md). 📱
 
 ### Building from source (nerds corner 🤓)
 
@@ -95,7 +98,13 @@ CI builds it in an Arch container — locally you need Arch (or the
 ./get-dependencies.sh   # pacman deps + debloated libs + cmake build into /usr
 ./make-appimage.sh      # quick-sharun bundles the app -> dist/*.AppImage
 ```
-Or simply trigger the **Release (Windows + Linux)** GitHub Actions workflow.
+**Android** (Qt Android kit + NDK r26+ + JDK 17 + Botan for Android via vcpkg):
+```bash
+vcpkg install botan:arm64-android --triplet arm64-android
+./scripts/build-android.ps1    # Windows  -> build-android/arm64-v8a/AetherGuard.apk
+bash scripts/build-android.sh --abi arm64-v8a   # Linux/macOS
+```
+Or simply trigger the **Release (Windows + Linux + Android)** GitHub Actions workflow.
 
 **Tests:** `ctest --test-dir build --output-on-failure` — crypto, tamper-detection, TOTP vectors, vault lifecycle, sync-engine logic (decision table, Device ID format, loopback sync).
 
@@ -132,7 +141,7 @@ Yes. One encrypted file. Back it up like any important file (two copies, differe
 It's gone — that's the price of nobody (including us) being able to reset it for you. Choose a memorable passphrase and store a recovery copy of the vault file somewhere safe.
 
 **Can I use it on phone?**
-Not yet — this build is desktop (Windows/Linux). The vault file format is documented in `src/Vault.h` if you want to build a compatible client.
+Yes — the Android APK is the same Qt/QML app: same vault format, same sync, touch layout, system file picker for importing/exporting vaults and attachments, private app storage for the vault. See [docs/android.md](docs/android.md) for the details (including that sync runs while the app is in the foreground, as Android requires).
 
 **I already have Syncthing/SyncTrayzor installed. Will they conflict?**
 No. AetherGuard's sync is built in (see isolation note above) — it doesn't run a Syncthing daemon at all, so your existing setup is completely untouched.

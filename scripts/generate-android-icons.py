@@ -134,7 +134,7 @@ def write_png(path, size, raw):
 
 def main():
     svg = SVG.read_text(encoding="utf-8")
-    match = re.search(r'd="([^"]+)"', svg)
+    match = re.search(r'<path[^>]*\bd="([^"]+)"', svg)
     poly = flatten_shield(match.group(1))
 
     write_png(ROOT / "assets" / "aetherguard-512.png", 512, render(poly, 512))

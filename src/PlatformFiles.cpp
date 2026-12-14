@@ -44,6 +44,8 @@ bool writeLocalFile(const QString &path, const QByteArray &data, QString *error)
     return ok && f.error() == QFileDevice::NoError;
 }
 
+// Only used by the Android content:// paths below.
+#if defined(Q_OS_ANDROID)
 QString sanitizeFileName(QString name)
 {
     name = name.trimmed();
@@ -63,6 +65,7 @@ QString importsDir()
     QDir().mkpath(dir);
     return dir;
 }
+#endif // Q_OS_ANDROID
 
 #if defined(Q_OS_ANDROID)
 // Calls org.aetherguard.AndroidFiles.<method>(activity, ...) via JNI.

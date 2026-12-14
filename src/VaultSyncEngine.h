@@ -146,8 +146,7 @@ private:
     SyncIndex currentIndex();
     void onLocalFileChanged();
     void announceIndexToAll();
-    void maybeSyncWithPeer(const QString &peerId, const SyncIndex &peerIndex,
-                           Conn *conn);
+    void maybeSyncWithPeer(const SyncIndex &peerIndex, Conn *conn);
 
     // Discovery
     // Minimal HTTPS client over QSslSocket for global discovery: QNAM over

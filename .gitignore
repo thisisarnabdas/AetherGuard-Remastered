@@ -1,14 +1,20 @@
 # Build output
 build/
-build-windows/
-build-appimage/
+build-*/
 cmake-build-*/
 
-# Bundled Syncthing binary (fetched by scripts/fetch-syncthing.*)
-bundled-syncthing/
+# Android (local toolchains / signing material — never commit)
+vcpkg_installed/
+*.apk
+*.keystore
+*.jks
+android/local.properties
+android/.gradle/
+android/build/
 
 # Runtime / test artifacts
 *.agvault
+!tests/fixtures/*.agvault
 *.log
 test-result.txt
 smoke/
