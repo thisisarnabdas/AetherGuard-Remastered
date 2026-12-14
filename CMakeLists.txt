@@ -285,7 +285,15 @@ if(BUILD_TESTING)
     target_link_libraries(aetherguard_tests PRIVATE aetherguard_core Qt6::Test)
     add_test(NAME aetherguard_tests COMMAND aetherguard_tests)
     # MSYS2 layouts keep plugins under share/qt6/plugins; lib/qt6 also works
-    # for official Qt installs. QT_PLUGIN_PATH is additive with Qt's defaults.
+    # for official Qt installs. The path-list separator is ';' on Windows
+    # and ':' elsewhere — getting this wrong makes QT_PLUGIN_PATH one bogus
+    # entry, the offscreen plugin is not found, and the test hangs forever
+    # on Qt's modal "no platform plugin" dialog.
+    if(WIN32)
+        set(_ag_plugin_path "${Qt6_DIR}/../../../share/qt6/plugins")
+    else()
+        set(_ag_plugin_path "${Qt6_DIR}/../../../share/qt6/plugins:${Qt6_DIR}/../../../lib/qt6/plugins")
+    endif()
     set_tests_properties(aetherguard_tests PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${Qt6_DIR}/../../../share/qt6/plugins:${Qt6_DIR}/../../../lib/qt6/plugins")
+        "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${_ag_plugin_path}")
 endif()

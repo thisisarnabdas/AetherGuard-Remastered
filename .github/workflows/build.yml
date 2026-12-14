@@ -43,7 +43,8 @@ jobs:
         run: |
           export PATH=/ucrt64/bin:$PATH
           export QT_PLUGIN_PATH=/ucrt64/share/qt6/plugins
-          ctest --test-dir build-windows --output-on-failure --timeout 300
+          export QT_QPA_PLATFORM=offscreen
+          ctest --test-dir build-windows --output-on-failure --timeout 120
           echo "=== tests done ==="
       - name: Package (NSIS installer)
         shell: msys2 {0}
