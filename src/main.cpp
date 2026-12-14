@@ -1,0 +1,279 @@
+// AetherGuard — a private, local-first password manager.
+//
+// Modern C++ (Qt 6.12 / QML), Wayland-native on Linux, single encrypted
+// vault file, bundled-and-managed Syncthing for device-to-device sync of
+// the encrypted file. No telemetry, no accounts, no network calls except
+// the loopback Syncthing API (and Syncthing's own peer traffic once the
+// user pairs devices).
+
+#include "SyncthingManager.h"
+#include "VaultManager.h"
+
+#include <cstdio>
+
+#include <QCommandLineOption>
+#include <QCommandLineParser>
+#include <QGuiApplication>
+#ifdef AETHERGUARD_HAS_TRAY
+#include <QApplication>
+#endif
+#include <QLockFile>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlError>
+#include <QQuickWindow>
+#include <QSettings>
+#include <QTimer>
+#include <QStandardPaths>
+
+#ifdef AETHERGUARD_HAS_TRAY
+#include <QAction>
+#include <QMenu>
+#include <QSystemTrayIcon>
+#endif
+
+#if defined(Q_OS_UNIX)
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
+using namespace ag;
+
+namespace {
+
+void disableCoreDumps()
+{
+#if defined(Q_OS_UNIX)
+    // Secrets must never end up in a crash dump.
+    setrlimit(RLIMIT_CORE, &rlimit{0, 0});
+#endif
+}
+
+} // namespace
+
+namespace {
+// Debug logging for the smoke/QA build only; compiled out in release.
+#ifdef AETHERGUARD_SMOKE
+void dbg(const char *msg)
+{
+    fprintf(stderr, "%s\n", msg);
+    fflush(stderr);
+}
+#else
+inline void dbg(const char *) {}
+#endif
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    disableCoreDumps();
+
+#ifdef AETHERGUARD_HAS_TRAY
+    // The tray context menu (QMenu) is a QWidget, so the app must be a
+    // QApplication when tray support is compiled in. Without Widgets the
+    // lighter QGuiApplication is used.
+    QApplication app(argc, argv);
+#else
+    QGuiApplication app(argc, argv);
+#endif
+    QGuiApplication::setOrganizationName(QStringLiteral("AetherGuard"));
+    QGuiApplication::setOrganizationDomain(QStringLiteral("aetherguard.local"));
+    QGuiApplication::setApplicationName(QStringLiteral("AetherGuard"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("AetherGuard"));
+    QGuiApplication::setApplicationVersion(QStringLiteral("1.0.0"));
+    QGuiApplication::setQuitOnLastWindowClosed(false);
+
+    // Wayland: Qt picks the wayland platform plugin automatically when
+    // WAYLAND_DISPLAY is set (honours QT_QPA_PLATFORM overrides). Nothing
+    // X11-specific is used anywhere — no global hotkeys, no synthetic
+    // key input (auto-type); see README "Wayland notes".
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(
+        QStringLiteral("AetherGuard — private local-first password manager"));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    QCommandLineOption openVaultOption(
+        QStringLiteral("open"), QStringLiteral("Open this vault file"), QStringLiteral("path"));
+    QCommandLineOption noSyncOption(QStringLiteral("no-syncthing"),
+                                    QStringLiteral("Do not start the bundled Syncthing"));
+    parser.addOption(openVaultOption);
+    parser.addOption(noSyncOption);
+    parser.addPositionalArgument(QStringLiteral("vault"),
+                                 QStringLiteral("Vault file to open"));
+    parser.process(app);
+
+    // Single instance: a second launch would race the same vault file.
+    QString lockDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (lockDir.isEmpty()) // RuntimeLocation is unsupported on Windows
+        lockDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    if (lockDir.isEmpty())
+        lockDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString lockPath = lockDir + QStringLiteral("/aetherguard.lock");
+    QLockFile singleInstance(lockPath);
+    // Default stale time (30 s): a crashed instance's lock expires instead
+    // of wedging every future launch. Never set this to 0.
+    if (!singleInstance.tryLock(100)) {
+        if (singleInstance.error() == QLockFile::LockFailedError) {
+            qWarning("AetherGuard is already running.");
+            return 0;
+        }
+        // Lock file could not even be created (permissions etc.): starting
+        // anyway is better than refusing to launch the password manager.
+        qWarning("Could not create single-instance lock (%s); continuing.",
+                 qPrintable(lockPath));
+    }
+
+    VaultManager vault;
+    SyncthingManager syncthing;
+
+    QQmlApplicationEngine engine;
+    // Deployed layouts (windeployqt / linuxdeploy) put QML modules in a
+    // "qml" folder next to the executable which is not always listed in
+    // qt.conf's QmlImports; add it explicitly when present.
+    engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
+    engine.rootContext()->setContextProperty(QStringLiteral("vaultManager"), &vault);
+    engine.rootContext()->setContextProperty(QStringLiteral("syncthingManager"),
+                                             &syncthing);
+
+    const auto initialVault = parser.isSet(openVaultOption)
+                                  ? parser.value(openVaultOption)
+                                  : (parser.positionalArguments().isEmpty()
+                                         ? QString()
+                                         : parser.positionalArguments().first());
+    engine.rootContext()->setContextProperty(QStringLiteral("initialVaultPath"),
+                                             initialVault);
+#ifdef AETHERGUARD_HAS_TRAY
+    engine.rootContext()->setContextProperty(QStringLiteral("trayAvailable"), true);
+#else
+    engine.rootContext()->setContextProperty(QStringLiteral("trayAvailable"), false);
+#endif
+
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
+                     []() {
+                         dbg("CHECKPOINT objectCreationFailed");
+                         QCoreApplication::exit(1);
+                     },
+                     Qt::QueuedConnection);
+    QObject::connect(&engine, &QQmlEngine::warnings, [](const QList<QQmlError> &warnings) {
+        for (const QQmlError &e : warnings) {
+            char buf[1024];
+            snprintf(buf, sizeof(buf), "QMLERR %s", qPrintable(e.toString()));
+            dbg(buf);
+        }
+    });
+    engine.loadFromModule(QStringLiteral("AetherGuard"), QStringLiteral("Main"));
+
+#ifdef AETHERGUARD_HAS_TRAY
+    QSystemTrayIcon tray;
+    tray.setIcon(QIcon(QStringLiteral(":/qt/qml/AetherGuard/assets/aetherguard.svg")));
+    tray.setToolTip(QStringLiteral("AetherGuard"));
+    QMenu trayMenu;
+    QAction *openAction = trayMenu.addAction(QObject::tr("Open AetherGuard"));
+    QAction *lockAction = trayMenu.addAction(QObject::tr("Lock vault"));
+    QAction *quitAction = trayMenu.addAction(QObject::tr("Quit"));
+    tray.setContextMenu(&trayMenu);
+    QObject::connect(openAction, &QAction::triggered, [&] {
+        for (QWindow *w : app.allWindows()) {
+            w->show();
+            w->raise();
+            w->requestActivate();
+        }
+    });
+    QObject::connect(lockAction, &QAction::triggered, [&vault] { vault.lock(); });
+    QObject::connect(quitAction, &QAction::triggered, &app, &QGuiApplication::quit);
+    QObject::connect(&tray, &QSystemTrayIcon::activated, [&](QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger) {
+            for (QWindow *w : app.allWindows()) {
+                if (w->isVisible())
+                    w->hide();
+                else {
+                    w->show();
+                    w->raise();
+                    w->requestActivate();
+                }
+            }
+        }
+    });
+    tray.show(); // no-op on desktops without a StatusNotifier host
+#endif
+
+    // Vault <-> Syncthing wiring.
+    QObject::connect(&vault, &VaultManager::vaultPathChanged, [&] {
+        if (!vault.vaultPath().isEmpty()) {
+            const QString dir =
+                QFileInfo(vault.vaultPath()).absolutePath();
+            syncthing.setVaultDirectory(dir);
+        }
+    });
+    QObject::connect(&vault, &VaultManager::vaultSaved, [&syncthing](const QString &) {
+        syncthing.scanNow();
+    });
+    if (!vault.vaultPath().isEmpty())
+        syncthing.setVaultDirectory(QFileInfo(vault.vaultPath()).absolutePath());
+
+    // Start bundled Syncthing in the background (non-blocking for the UI;
+    // generation of its config happens off the lock screen's critical path
+    // is acceptable: it takes well under a second).
+    if (syncthing.syncEnabled() && !parser.isSet(noSyncOption))
+        syncthing.startService();
+
+#ifdef AETHERGUARD_SMOKE
+    // QA-only driver (compile with -DAETHERGUARD_SMOKE=ON): screenshots the
+    // lock and vault screens offscreen. Enable via env AETHERGUARD_SMOKE_DIR.
+    if (qEnvironmentVariableIsSet("AETHERGUARD_SMOKE_DIR")) {
+        const QString smokeDir = qEnvironmentVariable("AETHERGUARD_SMOKE_DIR");
+        const QString smokeVault = smokeDir + QStringLiteral("/smoke.agvault");
+        QFile::remove(smokeVault);
+        QQuickWindow *win = nullptr;
+        for (QObject *o : engine.rootObjects())
+            if ((win = qobject_cast<QQuickWindow *>(o)))
+                break;
+        auto grab = [&win, &app](const QString &file) {
+            QTimer::singleShot(800, &app, [win, file] {
+                if (win) {
+                    const QImage img = win->grabWindow();
+                             img.height(), img.isNull());
+                    img.save(file);
+                }
+            });
+        };
+        if (win)
+            grab(smokeDir + QStringLiteral("/lock.png"));
+        QTimer::singleShot(1800, &app, [&vault, smokeVault] {
+            vault.createVault(smokeVault,
+                              QStringLiteral("correct horse battery staple"));
+        });
+        QTimer::singleShot(12000, &app, [&vault, &app, grab, smokeDir] {
+            if (!vault.unlocked()) {
+                qWarning("smoke: vault did not unlock");
+                app.exit(3);
+                return;
+            }
+            vault.addEntry({{QStringLiteral("title"), QStringLiteral("GitHub")},
+                            {QStringLiteral("username"), QStringLiteral("arnab@example.com")},
+                            {QStringLiteral("password"), QStringLiteral("Tr7$kQ9!mZ2#vL8p")},
+                            {QStringLiteral("url"), QStringLiteral("https://github.com")},
+                            {QStringLiteral("notes"), QStringLiteral("Main account")},
+                            {QStringLiteral("totpSecret"), QStringLiteral("JBSWY3DPEHPK3PXP")},
+                            {QStringLiteral("favorite"), true},
+                            {QStringLiteral("tags"), QStringLiteral("dev, important")}});
+            vault.addEntry({{QStringLiteral("title"), QStringLiteral("Bank")},
+                            {QStringLiteral("username"), QStringLiteral("arnab.das")},
+                            {QStringLiteral("password"), QStringLiteral("9fK2!xQw")},
+                            {QStringLiteral("url"), QStringLiteral("https://bank.example.com")}});
+            vault.flushSave();
+            grab(smokeDir + QStringLiteral("/vault.png"));
+            QTimer::singleShot(2000, &app, [&app] { app.quit(); });
+        });
+        QTimer::singleShot(60000, &app, [&app] { app.exit(4); });
+    }
+#endif
+
+    const int rc = app.exec();
+
+    vault.flushSave();
+    syncthing.stopService();
+    return rc;
+}

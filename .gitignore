@@ -1,0 +1,22 @@
+# Build output
+build/
+build-windows/
+build-appimage/
+cmake-build-*/
+
+# Bundled Syncthing binary (fetched by scripts/fetch-syncthing.*)
+bundled-syncthing/
+
+# Runtime / test artifacts
+*.agvault
+*.log
+test-result.txt
+smoke/
+
+# OS / IDE
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db

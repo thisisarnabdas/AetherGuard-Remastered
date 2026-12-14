@@ -1,0 +1,160 @@
+<div align="center">
+
+# 🛡️ AetherGuard **Remastered**
+
+### Your passwords, kept only on your devices. 🔒
+
+[![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Windows%20%7C%20Linux-7F52FF)](https://github.com/thisisarnabdas/AetherGuard-Remastered)
+[![Qt](https://img.shields.io/badge/Qt-6.12-41CD52)](https://www.qt.io/)
+[![Crypto](https://img.shields.io/badge/Argon2id%20%2B%20AES--256--GCM-FF6B6B)](https://botan.randombit.net/)
+[![No telemetry](https://img.shields.io/badge/Telemetry-None-success)](https://github.com/thisisarnabdas/AetherGuard-Remastered)
+[![100% local](https://img.shields.io/badge/Cloud-None-important)](#)
+
+**A complete from-scratch remake of [AetherGuard](https://github.com/thisisarnabdas/AetherGuard)** —
+same promise (your digital fortress, no sketchy cloud), rebuilt in modern **C++ + Qt QML**
+to be faster, safer, and genuinely beautiful. ✨
+
+[Features](#-features) · [Screenshots](#-screenshots) · [Get it running](#-get-it-running) · [Sync your devices](#-sync-between-your-devices) · [Security in plain English](#-security-in-plain-english) · [FAQ](#-faq)
+
+</div>
+
+---
+
+## 📸 Screenshots
+
+<div align="center">
+  <img src="docs/screenshots/lock-screen.png" width="47%" alt="AetherGuard lock screen">
+  <img src="docs/screenshots/vault.png" width="47%" alt="AetherGuard vault">
+</div>
+
+> 🔐 *One master password unlocks everything. Your vault is a single encrypted file on **your** disk — copy it, back it up, or sync it with Syncthing. No account, no server, no one to call when it leaks (it can't — there's nothing to leak).*
+
+---
+
+## ✨ Features
+
+### 🔐 Your vault, your rules
+- 🗂️ **Groups, favourites & tags** — organize logins like you think about them
+- 📎 **Attachments** — recovery codes, scans, anything — stored **encrypted inside the vault**
+- 🔍 **Instant search** across titles, usernames, URLs and tags
+- ⏰ **Expiry dates** so you know what to rotate before it bites you
+- 📝 **Notes** for every entry
+
+### 🔑 Passwords that fight back
+- 🎲 **Built-in generator** using your computer's secure random source (not your browser's `Math.random`), with length + character controls and a live strength meter
+- 🛡️ **Strength checker** that warns you about weak/reused-feeling passwords
+- 📋 **Copy with auto-clear** — copied secrets wipe themselves from the clipboard after a few seconds (only *our* copies — your own clipboard is never touched)
+- 👁️ **Reveal on demand** — passwords stay masked until you explicitly peek
+
+### 📱 Two-factor codes, built in
+- ⏱️ **Live TOTP codes** (the 6-digit codes from your authenticator app) with countdown bar — paste a Base32 secret or an `otpauth://` link and you're done
+
+### 🔄 Sync — without the cloud
+- 📡 **Bundled Syncthing, fully isolated** — AetherGuard ships its *own* Syncthing instance (own binary, own config, own ports, own keys) that **only ever syncs your encrypted vault between your own AetherGuard apps**. It never touches a system Syncthing (SyncTrayzor etc. keeps working independently, side by side)
+- 🚫 No global discovery, no relays, no crash reporting, no auto-update — devices are paired **manually by ID**, like AirDrop with a handshake
+- 💾 **Atomic saves** — the vault file is never half-written, even if your laptop dies mid-save; incoming changes from another device show a friendly "Reload" banner instead of silently overwriting anything
+
+### ⚙️ Polish
+- 🎨 Animated dark-violet interface (toggle animations off if you like it snappy-still)
+- ⌨️ Shortcuts: `Ctrl+L` lock · `Ctrl+N` new entry · `Ctrl+F` search
+- 🔒 **Auto-lock** after inactivity, optional tray icon with quick-lock
+- 🪟 **Windows + Linux**, Wayland-native on Linux
+- 🆓 **Free & open source (GPL-3.0)** — audit every line
+
+---
+
+## 🚀 Get it running
+
+### 🪟 Windows (easiest)
+1. Download **`AetherGuard-1.0.0-windows-x64.exe`** (installer) from the [Releases page](https://github.com/thisisarnabdas/AetherGuard-Remastered/releases) — or the portable `.zip` if you like things uninstalled.
+2. Run it, choose **Create new**, pick where the vault file lives (`vault.agvault`), set a strong master password.
+3. Add your first entry with `Ctrl+N`. Done. 🎉
+
+> ⚠️ **There is no password recovery, by design.** Pick a long passphrase (four random words works great) and keep a backup of the vault file somewhere safe. Anyone with the file *and* the password can open it — nobody else can.
+
+### 🐧 Linux
+Build the AppImage (see [Build from source](#-build-from-source-nerds-corner)) — it runs anywhere, Wayland included. 🐧✨
+
+### Building from source (nerds corner 🤓)
+
+**Windows** (MSYS2 UCRT64 shell):
+```bash
+pacman -S mingw-w64-ucrt-x86_64-qt6 mingw-w64-ucrt-x86_64-botan \
+          mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+./scripts/fetch-syncthing.ps1   # bundles syncthing.exe next to the app
+./scripts/build-windows.ps1     # -> installer .exe + portable .zip
+```
+
+**Linux** (AppImage):
+```bash
+sudo apt install build-essential cmake ninja-build libbotan-3-dev \
+  libgl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev patchelf
+pip install aqtinstall
+aqt install-qt linux desktop 6.12.0 gcc_64 -m qtwayland --outputdir ~/Qt
+export CMAKE_PREFIX_PATH=$HOME/Qt/6.12.0/gcc_64
+./scripts/fetch-syncthing.sh
+./scripts/build-appimage.sh     # -> AetherGuard-x86_64.AppImage
+```
+
+**Tests:** `ctest --test-dir build --output-on-failure` — crypto, tamper-detection, TOTP vectors, vault lifecycle (16 tests).
+
+---
+
+## 🔄 Sync between your devices
+
+1. Open your vault on **Device A** → click the **Syncthing pill** in the header.
+2. **Copy ID**, then on **Device B** paste A's ID under *Add a device* — and do the reverse on A.
+3. Both devices now share the vault folder. Edit on one, it appears on the other (hit **Reload** in the yellow banner if AetherGuard is open).
+
+That's the whole setup. 🔁 The thing being synced is always the **encrypted** `.agvault` file — even someone who intercepts the sync gets gibberish.
+
+> 🔒 **Isolation guarantee:** AetherGuard's Syncthing is a completely separate instance from any Syncthing you may already have (SyncTrayzor, a systemd service, …): separate binary, separate private config folder, separate ports, separate keys, and it will *only ever* share your vault folder with other AetherGuard apps. They coexist without knowing about each other.
+
+---
+
+## 🔐 Security in plain English
+
+- **Your master password never leaves your machine** and is never stored. It unlocks a random key that encrypts the vault with **AES-256-GCM** (the same class of cipher banks and Signal use), itself protected by **Argon2id** — a deliberately slow, memory-hard KDF that makes brute-forcing painful.
+- **Tamper-evident:** change even one byte of the vault file and it refuses to open.
+- **No telemetry, no analytics, no update checks, no accounts.** The only network traffic is Syncthing talking to *your* devices.
+- **Secrets in memory are wiped** when you lock, core dumps are disabled, and nothing sensitive is ever written to logs.
+- The original Python AetherGuard encrypted entries with a **hard-coded AES key committed to GitHub** — treat any password ever stored in the old app as compromised and rotate it. The Remastered vault format is incompatible on purpose. 🧹
+
+---
+
+## ❓ FAQ
+
+**Is my data really only on my devices?**
+Yes. One encrypted file. Back it up like any important file (two copies, different places). Sync is optional and peer-to-peer via bundled Syncthing.
+
+**What if I forget my master password?**
+It's gone — that's the price of nobody (including us) being able to reset it for you. Choose a memorable passphrase and store a recovery copy of the vault file somewhere safe.
+
+**Can I use it on phone?**
+Not yet — this build is desktop (Windows/Linux). The vault file format is documented in `src/Vault.h` if you want to build a compatible client.
+
+**I already have Syncthing/SyncTrayzor installed. Will they conflict?**
+No. AetherGuard runs its own isolated instance (see isolation note above) and can sit right next to your existing setup.
+
+**Why Wayland-native but no auto-type/global hotkeys?**
+Wayland deliberately forbids synthetic keystrokes and global shortcuts for security — so we don't fake them with XWayland hacks. Copy/paste + `Ctrl+L/N/F` cover the workflow natively.
+
+**Is this affiliated with KeePassXC?**
+No — but it's inspired by the same philosophy (local encrypted vault, groups, TOTP, attachments), rebuilt as a fast QML app. KeePassXC and .kdbx files are not compatible with `.agvault`.
+
+---
+
+## 🙏 Credits & license
+
+- **Original AetherGuard** by [Arnab Das](https://github.com/thisisarnabdas) — the Flask/Python app this is a from-scratch remake of.
+- **Remastered** — modern C++ (Qt 6.12, QML), crypto by [Botan 3](https://botan.randombit.net/) (BSD-2), sync by [Syncthing](https://syncthing.net/) (MPL-2.0, bundled separately; fetched by `scripts/fetch-syncthing.*`).
+- License: **GPL-3.0** — see [LICENSE](LICENSE) / `assets/LICENSE.txt`. Fork it, audit it, ship it. Just keep it open. 👐
+
+<div align="center">
+
+### 🛡️ AetherGuard Remastered — *your impenetrable digital fortress, rebuilt.* 🏰
+
+⭐ Star it if it keeps your passwords better than a sticky note. 📌
+
+</div>

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=AetherGuard
+GenericName=Password Manager
+Comment=A private, local-first password manager
+Exec=AetherGuard %f
+Icon=aetherguard
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;vault;security;syncthing;
+StartupWMClass=AetherGuard
+# Wayland-native: Qt selects the Wayland platform by itself when
+# WAYLAND_DISPLAY is set; QT_QPA_PLATFORM is intentionally left unset so
+# XWayland remains available as a fallback on minimal setups.
+MimeType=application/x-aetherguard-vault;

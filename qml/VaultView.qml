@@ -1,0 +1,711 @@
+import QtQuick
+import QtQuick.Layouts
+import "components"
+
+// Main vault screen: group sidebar | entry list | detail/editor pane.
+Item {
+    id: root
+
+    property string selectedId: ""
+    property bool editing: false
+    property string currentGroup: "" // "" all | "__fav__" | "__none__" | group uuid
+    property bool sidebarOpen: true
+    property bool addingGroup: false
+
+    signal toastRequested(string message)
+    signal lockRequested()
+
+    function select(id) {
+        selectedId = id;
+        editing = false;
+    }
+    function startNew() {
+        editing = true;
+        selectedId = "";
+    }
+    function groupNameFor(id) {
+        if (!id || id === "00000000-0000-0000-0000-000000000000")
+            return qsTr("Uncategorised");
+        return id; // group pill in detail is decorative; name shown in sidebar counts
+    }
+
+    Connections {
+        target: vaultManager
+        function onEntriesChanged() {
+            // Keep selection valid after deletes.
+            if (root.selectedId !== "" && !root.editing) {
+                const d = vaultManager.entryData(root.selectedId, false);
+                if (!d || Object.keys(d).length === 0)
+                    root.selectedId = "";
+            }
+        }
+        function onExternalChangePendingChanged() {}
+    }
+
+    // --- Header ----------------------------------------------------------------
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 62
+            color: Theme.surface
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width; height: 1
+                color: Theme.borderSoft
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                spacing: 10
+
+                AppButton {
+                    label: sidebarOpen ? "‹" : "›"
+                    variant: "ghost"; compact: true
+                    onClicked: root.sidebarOpen = !root.sidebarOpen
+                }
+                ShieldLogo { size: 30 }
+                ColumnLayout {
+                    spacing: 0
+                    Text {
+                        text: "AetherGuard"
+                        color: Theme.text
+                        font.pixelSize: 17
+                        font.weight: Font.Bold
+                    }
+                    Text {
+                        text: vaultManager.vaultName + " · " + vaultManager.entryCount + qsTr(" entries")
+                        color: Theme.textDim
+                        font.pixelSize: 11
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                // External change banner (Syncthing delivered a newer vault)
+                Rectangle {
+                    visible: vaultManager.externalChangePending
+                    width: extText.implicitWidth + 90
+                    height: 36
+                    radius: 18
+                    color: "#3a2f10"
+                    border.width: 1
+                    border.color: Theme.warning
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12; anchors.rightMargin: 6
+                        spacing: 8
+                        Text {
+                            id: extText
+                            text: qsTr("Vault changed on another device")
+                            color: Theme.warning
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                        }
+                        AppButton {
+                            label: qsTr("Reload")
+                            compact: true
+                            onClicked: vaultManager.reloadFromDisk()
+                        }
+                    }
+                }
+
+                // Sync status pill
+                Rectangle {
+                    width: syncText.implicitWidth + 34
+                    height: 34
+                    radius: 17
+                    color: Theme.surface2
+                    border.width: 1
+                    border.color: Theme.borderSoft
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 7
+                        Rectangle {
+                            width: 8; height: 8; radius: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: syncthingManager.running ? Theme.success
+                                  : (syncthingManager.available ? Theme.warning : Theme.danger)
+                            Behavior on color { ColorAnimation { duration: Theme.dur(200) } }
+                        }
+                        Text {
+                            id: syncText
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: !syncthingManager.available ? qsTr("Sync unavailable")
+                                  : !syncthingManager.syncEnabled ? qsTr("Sync off")
+                                  : syncthingManager.running ? qsTr("Syncthing on")
+                                  : qsTr("Syncthing…")
+                            color: Theme.textSub
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: syncPanel.open()
+                    }
+                }
+
+                AppButton {
+                    label: qsTr("Generator")
+                    variant: "ghost"; compact: true
+                    onClicked: standaloneGenerator.open()
+                }
+                AppButton {
+                    label: qsTr("Settings")
+                    variant: "ghost"; compact: true
+                    onClicked: settingsDialog.open()
+                }
+                AppButton {
+                    label: qsTr("Lock")
+                    compact: true
+                    onClicked: { vaultManager.lock(); }
+                }
+            }
+        }
+
+        // --- Body ------------------------------------------------------------------
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            // Sidebar
+            Rectangle {
+                Layout.preferredWidth: root.sidebarOpen ? 232 : 0
+                Layout.maximumWidth: 232
+                Layout.fillHeight: true
+                color: Theme.surface
+                clip: true
+                Behavior on Layout.preferredWidth {
+                    NumberAnimation { duration: Theme.dur(240); easing.type: Easing.OutCubic }
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    width: 1; height: parent.height
+                    color: Theme.borderSoft
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 4
+
+                    Text {
+                        text: qsTr("VAULT")
+                        color: Theme.textDim
+                        font.pixelSize: 10
+                        font.weight: Font.Bold
+                        font.letterSpacing: 1.6
+                    }
+
+                    component SideButton: Rectangle {
+                        property string caption: ""
+                        property string filterId: ""
+                        property int count: -1
+                        property bool removable: false
+                        signal removeRequested()
+                        Layout.fillWidth: true
+                        height: 38
+                        radius: Theme.radiusSm
+                        color: root.currentGroup === filterId ? Theme.primary : Theme.surface2
+                        Behavior on color { ColorAnimation { duration: Theme.dur(140) } }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.currentGroup = filterId;
+                                vaultManager.entriesModel.groupFilter = filterId;
+                            }
+                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12; anchors.rightMargin: 10
+                            spacing: 6
+                            Text {
+                                text: parent.parent.caption
+                                color: root.currentGroup === parent.parent.filterId ? "#ffffff" : Theme.textSub
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                visible: parent.parent.count >= 0
+                                text: parent.parent.count
+                                color: root.currentGroup === parent.parent.filterId ? "#ffffff" : Theme.textDim
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                visible: parent.parent.removable
+                                text: "×"
+                                color: Theme.textSub
+                                font.pixelSize: 16
+                                MouseArea {
+                                    anchors.fill: parent
+                                    anchors.margins: -6
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: parent.parent.parent.removeRequested()
+                                }
+                            }
+                        }
+                    }
+
+                    SideButton {
+                        caption: qsTr("All entries")
+                        filterId: ""
+                        count: vaultManager.entryCount
+                        Component.onCompleted: {
+                            if (root.currentGroup === "")
+                                root.currentGroup = "";
+                        }
+                    }
+                    SideButton {
+                        caption: qsTr("★ Favourites")
+                        filterId: "__fav__"
+                    }
+                    SideButton {
+                        caption: qsTr("Uncategorised")
+                        filterId: "__none__"
+                    }
+
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSoft; Layout.topMargin: 8; Layout.bottomMargin: 8 }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            text: qsTr("GROUPS")
+                            color: Theme.textDim
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.6
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: "+"
+                            color: Theme.primaryLight
+                            font.pixelSize: 16
+                            font.weight: Font.Bold
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -6
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.addingGroup = true;
+                                    newGroupField.focusInput();
+                                }
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: vaultManager.groupsModel
+                        delegate: SideButton {
+                            required property string groupId
+                            required property string name
+                            required property int count
+                            caption: name
+                            filterId: groupId
+                            removable: true
+                            onRemoveRequested: {
+                                vaultManager.deleteGroup(groupId);
+                                if (root.currentGroup === groupId) {
+                                    root.currentGroup = "";
+                                    vaultManager.entriesModel.groupFilter = "";
+                                }
+                                root.toastRequested(qsTr("Group deleted — its entries are now uncategorised"));
+                            }
+                        }
+                    }
+
+                    AppTextField {
+                        id: newGroupField
+                        visible: root.addingGroup
+                        Layout.fillWidth: true
+                        placeholder: qsTr("Group name, Enter to create")
+                        onAccepted: {
+                            const id = vaultManager.addGroup(text);
+                            if (id !== "") {
+                                text = "";
+                                root.addingGroup = false;
+                                root.currentGroup = id;
+                                vaultManager.entriesModel.groupFilter = id;
+                            }
+                        }
+                        onVisibleChanged: if (!visible) text = ""
+                    }
+
+                    Item { Layout.fillHeight: true }
+
+                    Text {
+                        text: vaultManager.vaultPath
+                        color: Theme.textDim
+                        font.pixelSize: 10
+                        elide: Text.ElideMiddle
+                        wrapMode: Text.NoWrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
+            // Entry list column
+            ColumnLayout {
+                Layout.preferredWidth: 350
+                Layout.minimumWidth: 300
+                Layout.maximumWidth: 350
+                Layout.fillHeight: true
+                spacing: 0
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    color: Theme.bg
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 14
+                        spacing: 10
+
+                        AppTextField {
+                            id: searchField
+                            Layout.fillWidth: true
+                            placeholder: qsTr("Search titles, users, URLs, tags…  (Ctrl+F)")
+                            onTextChanged: vaultManager.entriesModel.searchText = text
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                text: {
+                                    const labels = [qsTr("Title A–Z"), qsTr("Recently modified"), qsTr("Oldest modified")];
+                                    return qsTr("Sort: ") + labels[vaultManager.entriesModel.sortMode];
+                                }
+                                color: Theme.textSub
+                                font.pixelSize: 12
+                                Layout.fillWidth: true
+                            }
+                            AppButton {
+                                label: qsTr("Change")
+                                variant: "ghost"; compact: true
+                                onClicked: {
+                                    const m = vaultManager.entriesModel;
+                                    m.sortMode = (m.sortMode + 1) % 3;
+                                }
+                            }
+                        }
+
+                        ListView {
+                            id: entryList
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            spacing: 8
+                            model: vaultManager.entriesModel
+                            boundsBehavior: Flickable.StopAtBounds
+                            cacheBuffer: 400
+
+                            add: Transition {
+                                NumberAnimation { property: "opacity"; from: 0; duration: Theme.dur(220) }
+                                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: Theme.dur(220); easing.type: Easing.OutCubic }
+                            }
+                            remove: Transition {
+                                NumberAnimation { property: "opacity"; to: 0; duration: Theme.dur(160) }
+                                NumberAnimation { property: "scale"; to: 0.96; duration: Theme.dur(160) }
+                            }
+                            displaced: Transition {
+                                NumberAnimation { property: "y"; duration: Theme.dur(200); easing.type: Easing.OutCubic }
+                            }
+
+                            delegate: Rectangle {
+                                required property string entryId
+                                required property string title
+                                required property string username
+                                required property bool favorite
+                                required property bool hasTotp
+                                required property int attachmentCount
+                                required property string url
+
+                                width: entryList.width
+                                height: 72
+                                radius: Theme.radius
+                                readonly property bool isSelected: root.selectedId === entryId && !root.editing
+                                color: isSelected ? Theme.surfaceHover : Theme.surface
+                                border.width: isSelected ? 1.5 : 1
+                                border.color: isSelected ? Theme.primary : Theme.borderSoft
+                                Behavior on color { ColorAnimation { duration: Theme.dur(140) } }
+                                Behavior on border.color { ColorAnimation { duration: Theme.dur(140) } }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12; anchors.rightMargin: 12
+                                    spacing: 12
+
+                                    Rectangle {
+                                        width: 44; height: 44; radius: 13
+                                        gradient: Gradient {
+                                            GradientStop { position: 0; color: Theme.avatarColorFor(title) }
+                                            GradientStop { position: 1; color: Theme.primaryDark }
+                                        }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: (title || "?").charAt(0).toUpperCase()
+                                            color: "#ffffff"
+                                            font.pixelSize: 19
+                                            font.weight: Font.Bold
+                                        }
+                                        scale: mouseArea.containsMouse ? 1.06 : 1.0
+                                        Behavior on scale { NumberAnimation { duration: Theme.dur(140) } }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Row {
+                                            spacing: 6
+                                            Text {
+                                                text: (favorite ? "★ " : "") + (title || qsTr("Untitled"))
+                                                color: Theme.text
+                                                font.pixelSize: 14
+                                                font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                                width: Math.min(implicitWidth, 200)
+                                            }
+                                        }
+                                        Text {
+                                            text: username || url || "—"
+                                            color: Theme.textSub
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                        Row {
+                                            spacing: 5
+                                            Rectangle {
+                                                visible: hasTotp
+                                                width: totpText.implicitWidth + 12; height: 17; radius: 8
+                                                color: Theme.surface2
+                                                Text {
+                                                    id: totpText
+                                                    anchors.centerIn: parent
+                                                    text: "TOTP"
+                                                    color: Theme.accent
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
+                                            Rectangle {
+                                                visible: attachmentCount > 0
+                                                width: attText.implicitWidth + 12; height: 17; radius: 8
+                                                color: Theme.surface2
+                                                Text {
+                                                    id: attText
+                                                    anchors.centerIn: parent
+                                                    text: attachmentCount + " file" + (attachmentCount === 1 ? "" : "s")
+                                                    color: Theme.textSub
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: mouseArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.select(entryId)
+                                    onDoubleClicked: {
+                                        root.select(entryId);
+                                        root.editing = true;
+                                    }
+                                }
+                            }
+
+                            // Empty state
+                            footer: Item {
+                                visible: entryList.count === 0
+                                width: entryList.width
+                                height: 320
+                                ColumnLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 12
+                                    ShieldLogo {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        size: 64
+                                        opacity: 0.85
+                                    }
+                                    Text {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: qsTr("No entries here")
+                                        color: Theme.text
+                                        font.pixelSize: 17
+                                        font.weight: Font.Bold
+                                    }
+                                    Text {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: qsTr("Add your first password to get started.")
+                                        color: Theme.textDim
+                                        font.pixelSize: 12
+                                    }
+                                    AppButton {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        label: qsTr("Add entry")
+                                        onClicked: root.startNew()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Add button (floating within the list column)
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 18
+                        width: 56; height: 56; radius: 28
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: Theme.primaryLight }
+                            GradientStop { position: 1; color: Theme.primary }
+                        }
+                        scale: fabArea.containsMouse ? 1.08 : 1.0
+                        Behavior on scale { NumberAnimation { duration: Theme.dur(150); easing.type: Easing.OutCubic } }
+                        Text {
+                            anchors.centerIn: parent
+                            text: "+"
+                            color: "#ffffff"
+                            font.pixelSize: 28
+                            font.weight: Font.Light
+                        }
+                        MouseArea {
+                            id: fabArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.startNew()
+                        }
+                    }
+                }
+            }
+
+            // Detail / editor pane
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 280
+                Layout.fillHeight: true
+                color: Theme.surface
+                Rectangle {
+                    anchors.left: parent.left
+                    width: 1; height: parent.height
+                    color: Theme.borderSoft
+                }
+
+                Item {
+                    anchors.fill: parent
+                    visible: !root.editing && root.selectedId !== ""
+                    EntryDetail {
+                        anchors.fill: parent
+                        entryId: root.selectedId
+                        onEditRequested: root.editing = true
+                        onDeleteRequested: deleteConfirm.open()
+                        onDuplicateRequested: {
+                            const newId = vaultManager.duplicateEntry(root.selectedId);
+                            if (newId !== "")
+                                root.select(newId);
+                        }
+                        onToastRequested: (msg) => root.toastRequested(msg)
+                    }
+                }
+
+                Item {
+                    anchors.fill: parent
+                    visible: root.editing
+                    EntryEditor {
+                        anchors.fill: parent
+                        entryId: root.selectedId
+                        initialGroupId: (root.currentGroup !== "" && root.currentGroup !== "__fav__"
+                                         && root.currentGroup !== "__none__") ? root.currentGroup : ""
+                        onSaved: (id) => {
+                            root.editing = false;
+                            if (id !== "")
+                                root.select(id);
+                            root.toastRequested(qsTr("Entry saved"));
+                        }
+                        onCancelled: {
+                            root.editing = false;
+                            if (root.selectedId === "")
+                                root.select("");
+                        }
+                    }
+                }
+
+                // Nothing selected placeholder
+                ColumnLayout {
+                    visible: !root.editing && root.selectedId === ""
+                    anchors.centerIn: parent
+                    spacing: 12
+                    ShieldLogo { Layout.alignment: Qt.AlignHCenter; size: 72; opacity: 0.7 }
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: qsTr("Select an entry, or add a new one")
+                        color: Theme.textSub
+                        font.pixelSize: 15
+                    }
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: qsTr("Ctrl+N new · Ctrl+F search · Ctrl+L lock")
+                        color: Theme.textDim
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+    }
+
+    ConfirmDialog {
+        id: deleteConfirm
+        titleText: qsTr("Delete this entry?")
+        bodyText: qsTr("The entry and its attachments will be permanently removed from the vault (and from all synced devices).")
+        confirmText: qsTr("Delete")
+        danger: true
+        onConfirmed: {
+            const id = root.selectedId;
+            if (vaultManager.deleteEntry(id)) {
+                root.select("");
+                root.toastRequested(qsTr("Entry deleted"));
+            }
+        }
+    }
+
+    GeneratorPopup {
+        id: standaloneGenerator
+        forEntry: false
+    }
+
+    SyncPanel {
+        id: syncPanel
+        height: root.height
+    }
+
+    SettingsDialog {
+        id: settingsDialog
+    }
+
+    Shortcut {
+        sequences: ["Ctrl+N"]
+        enabled: vaultManager.unlocked
+        onActivated: root.startNew()
+    }
+    Shortcut {
+        sequences: ["Ctrl+F"]
+        enabled: vaultManager.unlocked
+        onActivated: searchField.focusInput()
+    }
+}
