@@ -96,7 +96,8 @@ VaultManager::VaultManager(QObject *parent) : QObject(parent)
     // alone cannot implement auto-lock there: stamp the moment we left
     // the foreground (and flush pending edits before the OS can kill us)
     // and lock on return if the auto-lock interval has elapsed.
-    if (auto *guiApp = QGuiApplication::instance()) {
+    // QGuiApplication::instance() returns QCoreApplication*, hence the cast.
+    if (auto *guiApp = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
         connect(guiApp, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState state) {
                     if (!m_unlocked)
@@ -266,7 +267,7 @@ void VaultManager::startAsync(Op op, std::function<OpenedVault()> work,
             setBusy(false);
             OpenedVault opened;
             try {
-                opened = std::move(m_watcherFuture->result());
+                opened = m_watcherFuture->result();
             } catch (const std::exception &e) {
                 const Op op = m_pendingOp;
                 wipe(m_pendingPassword);

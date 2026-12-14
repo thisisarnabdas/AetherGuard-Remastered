@@ -887,7 +887,7 @@ void VaultSyncEngine::httpsRequest(
     ssl->setSslConfiguration(pinnedServerConfig(m_certPem, m_keyPem, true));
     auto buf = std::make_shared<QByteArray>();
     auto done = std::make_shared<bool>(false);
-    auto finish = [this, ssl, cb, done](int code,
+    auto finish = [ssl, cb, done](int code,
                                        const QMap<QString, QString> &headers,
                                        const QByteArray &respBody) {
         if (*done)
@@ -900,7 +900,7 @@ void VaultSyncEngine::httpsRequest(
             cb(code, headers, respBody);
     };
     connect(ssl, &QSslSocket::encrypted, this,
-            [this, ssl, host, post, pathWithQuery, body, finish] {
+            [ssl, host, post, pathWithQuery, body, finish] {
         {
             const QString pinId = deviceIdFromCertDer(ssl->peerCertificate().toDer());
             if (!kDiscoveryServerIds.contains(pinId)) {
