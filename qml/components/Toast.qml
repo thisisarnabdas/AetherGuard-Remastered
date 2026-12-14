@@ -21,8 +21,10 @@ Item {
         id: pill
         visible: false
         anchors.horizontalCenter: parent.horizontalCenter
-        width: label.implicitWidth + 36
-        height: 40
+        // Clamp to the window so long messages wrap on narrow screens.
+        width: Math.min(label.implicitWidth + 36,
+                        (root.parent ? root.parent.width : 360) - 32)
+        height: label.implicitHeight + 24
         radius: 20
         color: Theme.surfaceHover
         border.width: 1
@@ -32,9 +34,12 @@ Item {
         Text {
             id: label
             anchors.centerIn: parent
+            width: pill.width - 36
             text: root.text
             color: Theme.text
             font.pixelSize: 13
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
         }
     }
 

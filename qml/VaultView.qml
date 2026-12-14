@@ -1,16 +1,23 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "components"
 
 // Main vault screen: group sidebar | entry list | detail/editor pane.
+// On narrow/touch screens (< 720px, e.g. Android phones) it collapses to
+// one pane at a time: list -> detail/editor, with filter chips instead
+// of the sidebar and Back returning to the list.
 Item {
     id: root
+    focus: true
 
     property string selectedId: ""
     property bool editing: false
     property string currentGroup: "" // "" all | "__fav__" | "__none__" | group uuid
     property bool sidebarOpen: true
     property bool addingGroup: false
+    readonly property bool compact: width < 720
+    property int mobilePage: 0 // compact mode: 0 = list, 1 = detail/editor
 
     signal toastRequested(string message)
     signal lockRequested()
@@ -18,10 +25,45 @@ Item {
     function select(id) {
         selectedId = id;
         editing = false;
+        if (compact && id !== "")
+            mobilePage = 1;
     }
     function startNew() {
         editing = true;
         selectedId = "";
+        if (compact)
+            mobilePage = 1;
+    }
+    function submitNewGroup(name) {
+        const id = vaultManager.addGroup(name);
+        if (id !== "") {
+            root.currentGroup = id;
+            vaultManager.entriesModel.groupFilter = id;
+            root.addingGroup = false;
+            return true;
+        }
+        return false;
+    }
+    // Android Back (delivered as Back/Escape key events): unwind the
+    // compact navigation instead of quitting the app.
+    Keys.onBackPressed: (event) => {
+        if (moreMenu.opened) {
+            moreMenu.close();
+            event.accepted = true;
+        } else if (compact && mobilePage === 1) {
+            editing = false;
+            if (selectedId === "")
+                mobilePage = 0;
+            event.accepted = true;
+        }
+    }
+    Keys.onEscapePressed: (event) => {
+        if (compact && mobilePage === 1) {
+            editing = false;
+            if (selectedId === "")
+                mobilePage = 0;
+            event.accepted = true;
+        }
     }
     function groupNameFor(id) {
         if (!id || id === "00000000-0000-0000-0000-000000000000")
@@ -64,6 +106,7 @@ Item {
                 spacing: 10
 
                 AppButton {
+                    visible: !root.compact
                     label: sidebarOpen ? "‹" : "›"
                     variant: "ghost"; compact: true
                     onClicked: root.sidebarOpen = !root.sidebarOpen
@@ -78,6 +121,7 @@ Item {
                         font.weight: Font.Bold
                     }
                     Text {
+                        visible: !root.compact
                         text: vaultManager.vaultName + " · " + vaultManager.entryCount + qsTr(" entries")
                         color: Theme.textDim
                         font.pixelSize: 11
@@ -89,7 +133,8 @@ Item {
                 // External change banner (Syncthing delivered a newer vault)
                 Rectangle {
                     visible: vaultManager.externalChangePending
-                    width: extText.implicitWidth + 90
+                    width: root.compact ? reloadButton.implicitWidth + 16
+                                        : extText.implicitWidth + 90
                     height: 36
                     radius: 18
                     color: "#3a2f10"
@@ -101,12 +146,14 @@ Item {
                         spacing: 8
                         Text {
                             id: extText
+                            visible: !root.compact
                             text: qsTr("Vault changed on another device")
                             color: Theme.warning
                             font.pixelSize: 12
                             font.weight: Font.Medium
                         }
                         AppButton {
+                            id: reloadButton
                             label: qsTr("Reload")
                             compact: true
                             onClicked: vaultManager.reloadFromDisk()
@@ -152,14 +199,24 @@ Item {
                 }
 
                 AppButton {
+                    visible: !root.compact
                     label: qsTr("Generator")
                     variant: "ghost"; compact: true
                     onClicked: standaloneGenerator.open()
                 }
                 AppButton {
+                    visible: !root.compact
                     label: qsTr("Settings")
                     variant: "ghost"; compact: true
                     onClicked: settingsDialog.open()
+                }
+                // Compact (touch) screens fold Generator/Settings into a
+                // single overflow menu to keep Lock within reach.
+                AppButton {
+                    visible: root.compact
+                    label: "⋯"
+                    variant: "ghost"; compact: true
+                    onClicked: moreMenu.open()
                 }
                 AppButton {
                     label: qsTr("Lock")
@@ -175,8 +232,9 @@ Item {
             Layout.fillHeight: true
             spacing: 0
 
-            // Sidebar
+            // Sidebar (desktop; compact mode uses filter chips instead)
             Rectangle {
+                visible: !root.compact
                 Layout.preferredWidth: root.sidebarOpen ? 232 : 0
                 Layout.maximumWidth: 232
                 Layout.fillHeight: true
@@ -329,13 +387,8 @@ Item {
                         Layout.fillWidth: true
                         placeholder: qsTr("Group name, Enter to create")
                         onAccepted: {
-                            const id = vaultManager.addGroup(text);
-                            if (id !== "") {
+                            if (root.submitNewGroup(text))
                                 text = "";
-                                root.addingGroup = false;
-                                root.currentGroup = id;
-                                vaultManager.entriesModel.groupFilter = id;
-                            }
                         }
                         onVisibleChanged: if (!visible) text = ""
                     }
@@ -355,9 +408,11 @@ Item {
 
             // Entry list column
             ColumnLayout {
-                Layout.preferredWidth: 350
-                Layout.minimumWidth: 300
-                Layout.maximumWidth: 350
+                visible: !root.compact || root.mobilePage === 0
+                Layout.preferredWidth: root.compact ? 0 : 350
+                Layout.minimumWidth: root.compact ? 0 : 300
+                Layout.maximumWidth: root.compact ? 100000 : 350
+                Layout.fillWidth: root.compact
                 Layout.fillHeight: true
                 spacing: 0
 
@@ -374,8 +429,74 @@ Item {
                         AppTextField {
                             id: searchField
                             Layout.fillWidth: true
-                            placeholder: qsTr("Search titles, users, URLs, tags…  (Ctrl+F)")
+                            placeholder: root.compact
+                                         ? qsTr("Search titles, users, URLs, tags…")
+                                         : qsTr("Search titles, users, URLs, tags…  (Ctrl+F)")
                             onTextChanged: vaultManager.entriesModel.searchText = text
+                        }
+
+                        // Compact-mode group filters (sidebar replacement):
+                        // All / Favourites / Uncategorised / groups / "+".
+                        Flow {
+                            visible: root.compact
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            component FilterChip: Rectangle {
+                                property string caption: ""
+                                property string filterId: ""
+                                implicitWidth: chipLabel.implicitWidth + 24
+                                height: Theme.touchHeightCompact
+                                radius: height / 2
+                                color: root.currentGroup === filterId ? Theme.primary : Theme.surface2
+                                border.width: 1
+                                border.color: root.currentGroup === filterId ? Theme.primaryLight : Theme.borderSoft
+                                Text {
+                                    id: chipLabel
+                                    anchors.centerIn: parent
+                                    text: parent.caption
+                                    color: root.currentGroup === parent.filterId ? "#ffffff" : Theme.textSub
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        root.currentGroup = parent.filterId;
+                                        vaultManager.entriesModel.groupFilter = parent.filterId;
+                                    }
+                                }
+                            }
+
+                            FilterChip { caption: qsTr("All entries"); filterId: "" }
+                            FilterChip { caption: qsTr("★ Favourites"); filterId: "__fav__" }
+                            FilterChip { caption: qsTr("Uncategorised"); filterId: "__none__" }
+                            Repeater {
+                                model: vaultManager.groupsModel
+                                delegate: FilterChip {
+                                    required property string groupId
+                                    required property string name
+                                    caption: name
+                                    filterId: groupId
+                                }
+                            }
+                        }
+                        AppTextField {
+                            id: newGroupFieldCompact
+                            visible: root.compact && root.addingGroup
+                            Layout.fillWidth: true
+                            placeholder: qsTr("Group name, Enter to create")
+                            onAccepted: {
+                                if (root.submitNewGroup(text))
+                                    text = "";
+                            }
+                            onVisibleChanged: if (!visible) text = ""
+                        }
+                        AppButton {
+                            visible: root.compact
+                            label: root.addingGroup ? qsTr("Cancel group") : qsTr("New group")
+                            variant: "ghost"; compact: true
+                            onClicked: root.addingGroup = !root.addingGroup
                         }
 
                         RowLayout {

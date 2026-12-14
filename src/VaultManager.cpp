@@ -1,13 +1,16 @@
 #include "VaultManager.h"
 
 #include "PasswordGenerator.h"
+#include "PlatformFiles.h"
 #include "Totp.h"
 
 #include <QClipboard>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QDir>
 #include <QGuiApplication>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QtConcurrentRun>
 
 #include <algorithm>
@@ -84,6 +87,59 @@ VaultManager::VaultManager(QObject *parent) : QObject(parent)
     }
 
     qApp->installEventFilter(this);
+
+#if defined(Q_OS_ANDROID)
+    // Android can freeze/kill the process while backgrounded, so timers
+    // alone cannot implement auto-lock there: stamp the moment we left
+    // the foreground (and flush pending edits before the OS can kill us)
+    // and lock on return if the auto-lock interval has elapsed.
+    if (auto *guiApp = QGuiApplication::instance()) {
+        connect(guiApp, &QGuiApplication::applicationStateChanged, this,
+                [this](Qt::ApplicationState state) {
+                    if (!m_unlocked)
+                        return;
+                    if (state == Qt::ApplicationActive) {
+                        if (m_inactiveSince.isValid() && m_autoLockMinutes > 0
+                            && m_inactiveSince.secsTo(QDateTime::currentDateTimeUtc())
+                                   >= qint64(m_autoLockMinutes) * 60) {
+                            m_inactiveSince = {};
+                            lock();
+                            return;
+                        }
+                        m_inactiveSince = {};
+                        resetIdleTimer();
+                    } else if (!m_inactiveSince.isValid()) {
+                        m_inactiveSince = QDateTime::currentDateTimeUtc();
+                        saveNow();
+                    }
+                });
+    }
+#endif
+}
+
+QString VaultManager::defaultVaultPath() const
+{
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dir.isEmpty())
+        dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (dir.isEmpty())
+        dir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/vault.agvault");
+}
+
+bool VaultManager::fileExists(const QString &path)
+{
+    return !path.isEmpty() && QFileInfo::exists(path);
+}
+
+QString VaultManager::localPathForUrl(const QUrl &url)
+{
+    QString error;
+    const QString local = platform::localPathForUrl(url, &error);
+    if (local.isEmpty() && !error.isEmpty())
+        setError(tr("Could not import the selected file"));
+    return local;
 }
 
 VaultManager::~VaultManager()
@@ -406,6 +462,7 @@ void VaultManager::lock()
     saveNow();
     m_saveTimer.stop();
     m_idleTimer.stop();
+    m_inactiveSince = {};
     clearClipboardIfOurs();
     m_clipboardTimer.stop();
     m_clipboardValue.clear();
@@ -712,7 +769,10 @@ void VaultManager::copySensitive(const QString &text)
     QClipboard *clip = QGuiApplication::clipboard();
     if (!clip)
         return;
-    clip->setText(text);
+    // Android 13+: mark the clip sensitive so the secret never shows in a
+    // clipboard preview. Falls back to plain QClipboard where unsupported.
+    if (!platform::setSensitiveClipboardText(text))
+        clip->setText(text);
     m_clipboardValue = text;
     if (m_clipboardClearSeconds > 0)
         m_clipboardTimer.start(m_clipboardClearSeconds * 1000);
@@ -798,14 +858,17 @@ QVariantList VaultManager::attachmentsOf(const QString &id)
 bool VaultManager::addAttachment(const QString &id, const QUrl &fileUrl)
 {
     Entry *e = entryById(QUuid(id));
-    if (!e || !fileUrl.isLocalFile())
+    if (!e)
         return false;
-    QFile f(fileUrl.toLocalFile());
-    if (!f.open(QIODevice::ReadOnly) || f.size() > 25 * 1024 * 1024)
+    // Desktop pickers give file://, Android SAF gives content:// — both
+    // are read through the platform bridge.
+    QByteArray data;
+    if (!platform::readFileFromUrl(fileUrl, data) || data.size() > 25 * 1024 * 1024)
         return false;
     Attachment a;
-    a.name = QFileInfo(fileUrl.toLocalFile()).fileName();
-    a.data = f.readAll();
+    QString name = QFileInfo(platform::displayNameForUrl(fileUrl)).fileName();
+    a.name = name.isEmpty() ? QStringLiteral("attachment") : name;
+    a.data = std::move(data);
     e->attachments.push_back(std::move(a));
     m_entryModel.entryChangedAt(indexOfEntry(e->id));
     markDirty();
@@ -826,14 +889,10 @@ bool VaultManager::removeAttachment(const QString &id, int index)
 bool VaultManager::saveAttachmentAs(const QString &id, int index, const QUrl &fileUrl)
 {
     Entry *e = entryById(QUuid(id));
-    if (!e || index < 0 || index >= static_cast<int>(e->attachments.size())
-        || !fileUrl.isLocalFile())
-        return false;
-    QFile f(fileUrl.toLocalFile());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    if (!e || index < 0 || index >= static_cast<int>(e->attachments.size()))
         return false;
     const Attachment &a = e->attachments.at(static_cast<size_t>(index));
-    return f.write(a.data) == a.data.size();
+    return platform::writeFileToUrl(fileUrl, a.data);
 }
 
 // --- Password tools -----------------------------------------------------------------------
@@ -938,10 +997,7 @@ QString csvEscape(const QString &s)
 
 bool VaultManager::exportCsv(const QUrl &fileUrl)
 {
-    if (!m_unlocked || !fileUrl.isLocalFile())
-        return false;
-    QFile f(fileUrl.toLocalFile());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+    if (!m_unlocked)
         return false;
     QString out = QStringLiteral("title,username,password,url,notes,totp,tags,created,modified\n");
     for (const Entry &e : m_data.entries) {
@@ -953,7 +1009,7 @@ bool VaultManager::exportCsv(const QUrl &fileUrl)
             e.createdAt.toString(Qt::ISODate), e.modifiedAt.toString(Qt::ISODate)};
         out += row.join(QLatin1Char(',')) + QLatin1Char('\n');
     }
-    return f.write(out.toUtf8()) > 0;
+    return platform::writeFileToUrl(fileUrl, out.toUtf8());
 }
 
 QStringList VaultManager::recentVaults()

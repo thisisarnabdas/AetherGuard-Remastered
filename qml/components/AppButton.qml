@@ -14,7 +14,7 @@ Item {
     signal clicked()
 
     implicitWidth: Math.max(labelText.implicitWidth + 36, compact ? 72 : 96)
-    implicitHeight: compact ? 32 : 42
+    implicitHeight: compact ? Theme.touchHeightCompact : Theme.touchHeight
     opacity: enabled ? 1.0 : 0.45
 
     readonly property color bgFrom: danger ? Theme.dangerDark

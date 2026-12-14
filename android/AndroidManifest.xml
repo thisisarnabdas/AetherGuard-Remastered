@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AetherGuard Android manifest (Qt 6, org.qtproject.qt.android.bindings.QtActivity).
+     Permissions are all "normal" (install-time, no runtime prompts):
+       INTERNET                 - sync discovery/relays + peer sync sockets
+       ACCESS_NETWORK_STATE     - interface/broadcast discovery for sync
+       ACCESS_WIFI_STATE        - LAN discovery beacons on Wi-Fi
+       CHANGE_WIFI_MULTICAST_STATE - required to receive/send LAN beacons
+     There are deliberately NO storage permissions: vaults live in
+     app-private storage and every external file (open/import vault,
+     attachments, CSV export) goes through the system Storage Access
+     Framework picker, which grants per-document access. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
+    <application
+        android:label="AetherGuard"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false"
+        android:supportsRtl="true">
+
+        <activity
+            android:name="org.qtproject.qt.android.bindings.QtActivity"
+            android:label="AetherGuard"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|fontScale|keyboard|keyboardHidden|navigation|density"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- libAetherGuard.so (OUTPUT_NAME in CMakeLists.txt) -->
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="AetherGuard" />
+        </activity>
+
+    </application>
+
+</manifest>

@@ -19,7 +19,7 @@ Item {
     signal editingFinished()
 
     implicitWidth: 280
-    implicitHeight: labelText.text !== "" ? 62 : 42
+    implicitHeight: labelText.text !== "" ? Theme.touchHeight + 20 : Theme.touchHeight
 
     function focusInput() { input.forceActiveFocus(); }
 
@@ -38,7 +38,7 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: 42
+            height: Theme.touchHeight
             radius: Theme.radiusSm
             color: Theme.surface2
             border.width: root.error ? 2 : (input.activeFocus ? 2 : 1)

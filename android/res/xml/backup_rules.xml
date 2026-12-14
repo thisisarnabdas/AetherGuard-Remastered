@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A password manager's vault must never be swept into a cloud/adb
+     backup: exclude the entire app sandbox. -->
+<full-backup-content>
+    <exclude domain="root" path="." />
+</full-backup-content>

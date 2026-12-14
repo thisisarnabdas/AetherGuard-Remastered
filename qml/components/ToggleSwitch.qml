@@ -7,7 +7,7 @@ Item {
     signal toggled(bool value)
 
     implicitWidth: 48
-    implicitHeight: 28
+    implicitHeight: Theme.touchHeightCompact - 8
 
     Rectangle {
         anchors.fill: parent
@@ -29,6 +29,7 @@ Item {
 
     MouseArea {
         anchors.fill: parent
+        anchors.margins: Theme.isTouchPlatform ? -10 : 0
         cursorShape: Qt.PointingHandCursor
         onClicked: {
             root.checked = !root.checked;

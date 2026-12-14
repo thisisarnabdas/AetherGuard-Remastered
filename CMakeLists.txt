@@ -12,6 +12,10 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 option(AETHERGUARD_SMOKE "Compile the offscreen screenshot QA driver into the app" OFF)
+# The smoke driver grabs desktop windows; never compile it into an APK.
+if(ANDROID)
+    set(AETHERGUARD_SMOKE OFF CACHE BOOL "" FORCE)
+endif()
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
@@ -21,7 +25,12 @@ endif()
 # ---------------------------------------------------------------------------
 # Built against Qt 6.12; 6.8+ is sufficient for every API used, which keeps
 # the Linux (Arch) build working on slightly older distro Qt releases.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network Xml Concurrent Test)
+# Android kits have no Qt Test module in the app build (tests stay desktop).
+if(ANDROID)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network Xml Concurrent)
+else()
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick Network Xml Concurrent Test)
+endif()
 
 # ---------------------------------------------------------------------------
 # Botan 3 (pure C++ crypto: Argon2id, AES-256-GCM, CSPRNG, HMAC)
@@ -36,7 +45,7 @@ if(NOT Botan_FOUND)
         pkg_check_modules(BOTAN botan-3)
     endif()
     if(NOT BOTAN_FOUND)
-        message(FATAL_ERROR "Botan 3 not found. Install libbotan-3-dev / mingw-w64-ucrt-x86_64-botan, or use vcpkg.")
+        message(FATAL_ERROR "Botan 3 not found. Install libbotan-3-dev / mingw-w64-ucrt-x86_64-botan, or use vcpkg (Android: vcpkg install botan:arm64-android --triplet arm64-android, then pass -DBotan_DIR=<vcpkg_installed>/arm64-android/share/botan). See docs/android.md.")
     endif()
 endif()
 
@@ -51,6 +60,7 @@ add_library(aetherguard_core STATIC
     src/EntryModel.cpp
     src/VaultManager.cpp
     src/VaultSyncEngine.cpp
+    src/PlatformFiles.cpp
 )
 add_library(AetherGuard::core ALIAS aetherguard_core)
 
@@ -71,7 +81,8 @@ else()
     target_link_directories(aetherguard_core PUBLIC ${BOTAN_LIBRARY_DIRS})
 endif()
 
-if(UNIX AND NOT APPLE)
+# pthreads live in libc on Android (bionic); no separate link needed.
+if(UNIX AND NOT APPLE AND NOT ANDROID)
     target_link_libraries(aetherguard_core PRIVATE pthread)
 endif()
 
@@ -95,6 +106,32 @@ set_target_properties(aetherguard PROPERTIES
     OUTPUT_NAME "AetherGuard"
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE)
+
+if(ANDROID)
+    # APK packaging. One build directory per ABI (arm64-v8a for real
+    # devices, x86_64 for emulators); the NDK toolchain file selects it.
+    # The manifest declares only normal (no-prompt) permissions —
+    # INTERNET + Wi-Fi state for sync discovery — and no legacy storage
+    # permissions: file access goes through the SAF picker.
+    set_target_properties(aetherguard PROPERTIES
+        QT_ANDROID_PACKAGE_NAME "org.aetherguard.app"
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
+        QT_ANDROID_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/aetherguard-512.png"
+        QT_ANDROID_VERSION_CODE 1
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_MIN_SDK_VERSION 26
+        QT_ANDROID_TARGET_SDK_VERSION 35)
+    # If Botan was built shared for Android, bundle its .so in the APK.
+    # (The documented vcpkg triplets build it static, so this is a no-op
+    # for the standard setup.)
+    if(TARGET Botan::Botan)
+        get_target_property(_botan_lib_type Botan::Botan TYPE)
+        if(_botan_lib_type STREQUAL "SHARED_LIBRARY")
+            set_target_properties(aetherguard PROPERTIES
+                QT_ANDROID_EXTRA_LIBS "$<TARGET_FILE:Botan::Botan>")
+        endif()
+    endif()
+endif()
 if(AETHERGUARD_SMOKE)
     # Console subsystem so QA runs surface stderr in terminals/CI logs.
     set_property(TARGET aetherguard PROPERTY WIN32_EXECUTABLE FALSE)
@@ -105,8 +142,10 @@ target_link_libraries(aetherguard PRIVATE aetherguard_core Qt6::Quick)
 
 # Optional system-tray icon (quick lock). Wayland-native setups may not show
 # it (no StatusNotifier host); the app is fully functional without it.
+# Never on Android: there is no tray, and Widgets would force a
+# QApplication-based main (see main.cpp).
 find_package(Qt6 COMPONENTS Widgets QUIET)
-if(Qt6Widgets_FOUND)
+if(Qt6Widgets_FOUND AND NOT ANDROID AND NOT IOS)
     target_link_libraries(aetherguard PRIVATE Qt6::Widgets)
     target_compile_definitions(aetherguard PRIVATE AETHERGUARD_HAS_TRAY=1)
 endif()
@@ -149,6 +188,7 @@ qt_add_qml_module(aetherguard
 # Install / deploy
 # ---------------------------------------------------------------------------
 include(GNUInstallDirs)
+if(NOT ANDROID)
 install(TARGETS aetherguard BUNDLE DESTINATION . RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(WIN32)
@@ -278,14 +318,17 @@ if(UNIX AND NOT APPLE)
             DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
             RENAME aetherguard.svg)
 endif()
+endif() # NOT ANDROID
 
-include(CPack)
+if(NOT ANDROID)
+    include(CPack)
+endif()
 
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
 include(CTest)
-if(BUILD_TESTING)
+if(BUILD_TESTING AND NOT ANDROID)
     add_executable(aetherguard_tests tests/tst_aetherguard.cpp)
     target_link_libraries(aetherguard_tests PRIVATE aetherguard_core Qt6::Test)
     add_test(NAME aetherguard_tests COMMAND aetherguard_tests)

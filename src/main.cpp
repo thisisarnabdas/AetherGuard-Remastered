@@ -16,7 +16,10 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QGuiApplication>
-#ifdef AETHERGUARD_HAS_TRAY
+// The tray (QWidget menu + QSystemTrayIcon) is desktop-only: Android has
+// no tray/status-notifier concept and must stay on QGuiApplication.
+#if defined(AETHERGUARD_HAS_TRAY) && !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+#define AETHERGUARD_TRAY 1
 #include <QApplication>
 #endif
 #include <QLockFile>
@@ -30,7 +33,7 @@
 #include <QTimer>
 #include <QStandardPaths>
 
-#ifdef AETHERGUARD_HAS_TRAY
+#ifdef AETHERGUARD_TRAY
 #include <QAction>
 #include <QMenu>
 #include <QSystemTrayIcon>
@@ -47,8 +50,9 @@ namespace {
 
 void disableCoreDumps()
 {
-#if defined(Q_OS_UNIX)
-    // Secrets must never end up in a crash dump.
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
+    // Secrets must never end up in a crash dump. (Android's sandbox
+    // crash handling does not use RLIMIT_CORE the same way, so skip it.)
     const struct rlimit noCore{0, 0};
     setrlimit(RLIMIT_CORE, &noCore);
 #endif
@@ -73,7 +77,7 @@ int main(int argc, char *argv[])
 {
     disableCoreDumps();
 
-#ifdef AETHERGUARD_HAS_TRAY
+#ifdef AETHERGUARD_TRAY
     // The tray context menu (QMenu) is a QWidget, so the app must be a
     // QApplication when tray support is compiled in. Without Widgets the
     // lighter QGuiApplication is used.
@@ -90,7 +94,11 @@ int main(int argc, char *argv[])
     // alone doesn't always surface in the taskbar while running).
     QGuiApplication::setWindowIcon(
         QIcon(QStringLiteral(":/qt/qml/AetherGuard/assets/aetherguard.svg")));
+#if !defined(Q_OS_ANDROID)
+    // Desktop: closing the window may just hide to tray. On Android the
+    // single activity owns the lifecycle; never suppress quit there.
     QGuiApplication::setQuitOnLastWindowClosed(false);
+#endif
 
     // Force the OpenSSL TLS backend before any QSslSocket/QNAM use: the
     // default Schannel backend on Windows has weak/no client-certificate
@@ -119,9 +127,16 @@ int main(int argc, char *argv[])
     parser.addOption(noSyncOption);
     parser.addPositionalArgument(QStringLiteral("vault"),
                                  QStringLiteral("Vault file to open"));
+#if !defined(Q_OS_ANDROID)
+    // Android launches have no desktop argv to parse (the activity
+    // intent may carry data, but vaults are picked in-app via SAF).
     parser.process(app);
+#endif
 
+#if !defined(Q_OS_ANDROID)
     // Single instance: a second launch would race the same vault file.
+    // (Android allows only one activity instance for this app, and a
+    // lock file left in the sandbox cache could wedge future launches.)
     QString lockDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (lockDir.isEmpty()) // RuntimeLocation is unsupported on Windows
         lockDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
@@ -141,6 +156,7 @@ int main(int argc, char *argv[])
         qWarning("Could not create single-instance lock (%s); continuing.",
                  qPrintable(lockPath));
     }
+#endif
 
     VaultManager vault;
     VaultSyncEngine syncEngine;
@@ -148,8 +164,11 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     // Deployed layouts (windeployqt / linuxdeploy) put QML modules in a
     // "qml" folder next to the executable which is not always listed in
-    // qt.conf's QmlImports; add it explicitly when present.
+    // qt.conf's QmlImports; add it explicitly when present. (Android
+    // bundles QML in resources inside the APK — no such folder exists.)
+#if !defined(Q_OS_ANDROID)
     engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("vaultManager"), &vault);
     engine.rootContext()->setContextProperty(QStringLiteral("syncManager"),
                                              &syncEngine);
@@ -161,7 +180,7 @@ int main(int argc, char *argv[])
                                          : parser.positionalArguments().first());
     engine.rootContext()->setContextProperty(QStringLiteral("initialVaultPath"),
                                              initialVault);
-#ifdef AETHERGUARD_HAS_TRAY
+#ifdef AETHERGUARD_TRAY
     engine.rootContext()->setContextProperty(QStringLiteral("trayAvailable"), true);
 #else
     engine.rootContext()->setContextProperty(QStringLiteral("trayAvailable"), false);
@@ -182,7 +201,7 @@ int main(int argc, char *argv[])
     });
     engine.loadFromModule(QStringLiteral("AetherGuard"), QStringLiteral("Main"));
 
-#ifdef AETHERGUARD_HAS_TRAY
+#ifdef AETHERGUARD_TRAY
     QSystemTrayIcon tray;
     tray.setIcon(QIcon(QStringLiteral(":/qt/qml/AetherGuard/assets/aetherguard.svg")));
     tray.setToolTip(QStringLiteral("AetherGuard"));
@@ -234,7 +253,7 @@ int main(int argc, char *argv[])
     if (syncEngine.syncEnabled() && !parser.isSet(noSyncOption))
         syncEngine.startEngine();
 
-#ifdef AETHERGUARD_SMOKE
+#if defined(AETHERGUARD_SMOKE) && !defined(Q_OS_ANDROID)
     // QA-only driver (compile with -DAETHERGUARD_SMOKE=ON): screenshots the
     // lock and vault screens offscreen. Enable via env AETHERGUARD_SMOKE_DIR.
     if (qEnvironmentVariableIsSet("AETHERGUARD_SMOKE_DIR")) {

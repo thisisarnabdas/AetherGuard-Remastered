@@ -6,7 +6,6 @@
 #include <botan/ec_group.h>
 #include <botan/system_rng.h>
 #include <botan/ecdsa.h>
-#include <botan/pem.h>
 #include <botan/pkcs8.h>
 #include <botan/x509self.h>
 
@@ -435,10 +434,27 @@ bool VaultSyncEngine::ensureIdentity()
             const std::vector<uint8_t> der = cert.BER_encode();
             const std::vector<uint8_t> keyDer = Botan::PKCS8::BER_encode(key, rng, "");
             m_certDer.assign(der.begin(), der.end());
-            m_certPem = QByteArray::fromStdString(
-                Botan::PEM_Code::encode(der, "CERTIFICATE"));
-            m_keyPem = QByteArray::fromStdString(
-                Botan::PEM_Code::encode(keyDer, "PRIVATE KEY"));
+            // Local PEM writer (Botan's public pem.h is slated to become
+            // internal in Botan 4): Base64 wrapped at 64 columns.
+            auto pemEncode = [](const char *label, const std::vector<uint8_t> &data) {
+                const QByteArray b64 = QByteArray(
+                                           reinterpret_cast<const char *>(data.data()),
+                                           qsizetype(data.size()))
+                                           .toBase64();
+                QByteArray out = "-----BEGIN ";
+                out += label;
+                out += "-----\n";
+                for (qsizetype i = 0; i < b64.size(); i += 64) {
+                    out += b64.sliced(i, qMin(qsizetype(64), b64.size() - i));
+                    out += '\n';
+                }
+                out += "-----END ";
+                out += label;
+                out += "-----\n";
+                return out;
+            };
+            m_certPem = pemEncode("CERTIFICATE", der);
+            m_keyPem = pemEncode("PRIVATE KEY", keyDer);
 
             QFile cf(certPath);
             if (!cf.open(QIODevice::WriteOnly | QIODevice::Truncate))
@@ -523,8 +539,18 @@ void VaultSyncEngine::setInternetDiscovery(bool on)
 
 QString VaultSyncEngine::deviceName() const
 {
-    return m_settings->value(QStringLiteral("syncEngine/deviceName"),
-                            QSysInfo::machineHostName()).toString();
+    QString name = m_settings->value(QStringLiteral("syncEngine/deviceName")).toString();
+    if (name.trimmed().isEmpty()) {
+        // QSysInfo::machineHostName() is unreliable on Android (often
+        // empty); fall back to a stable, recognisable default. The user
+        // can override it in the sync panel.
+        name = QSysInfo::machineHostName();
+#if defined(Q_OS_ANDROID)
+        if (name.trimmed().isEmpty())
+            name = QStringLiteral("Android device");
+#endif
+    }
+    return name;
 }
 
 void VaultSyncEngine::setDeviceName(const QString &name)

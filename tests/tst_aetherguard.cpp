@@ -7,6 +7,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QSslConfiguration>
 #include <QSslKey>
 #include <QSslServer>
@@ -40,6 +41,7 @@ private slots:
     void syncDecisionTable();
     void syncLoopbackTransfer();
     void tlsClientCertPresented();
+    void vaultBackwardCompat();
 };
 
 namespace {
@@ -517,6 +519,21 @@ void TstAetherGuard::tlsClientCertPresented()
     QVERIFY2(sawEncrypted, "TLS handshake did not complete");
     QVERIFY2(sawClientCert,
              "server saw no client certificate (Qt backend/config issue)");
+}
+
+void TstAetherGuard::vaultBackwardCompat()
+{
+    // Vaults written before the PasswordHashFamily migration must still
+    // open (derivation is identical). Uses the smoke vault produced by
+    // earlier builds when present; skipped elsewhere (e.g. CI).
+    const QString path =
+        QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+        + QStringLiteral("/opencode/smoke/smoke.agvault");
+    if (!QFileInfo::exists(path))
+        QSKIP("no pre-migration smoke vault present");
+    const SecureBytes pw = toSecureBytes(QStringLiteral("correct horse battery staple"));
+    OpenedVault opened = openVaultFile(path, pw);
+    QVERIFY(opened.data.entries.size() >= 2);
 }
 
 #include "tst_aetherguard.moc"

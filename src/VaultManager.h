@@ -50,6 +50,12 @@ class VaultManager final : public QObject {
                    WRITE setAnimationsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool minimizeToTray READ minimizeToTray WRITE setMinimizeToTray
                    NOTIFY settingsChanged)
+    // Android: the vault lives in app-private storage (scoped storage
+    // rules out arbitrary user-typed paths). The default location is
+    // created on first run; other vaults are imported through the
+    // system file picker (see localPathForUrl).
+    Q_PROPERTY(QString defaultVaultPath READ defaultVaultPath CONSTANT)
+    Q_PROPERTY(bool isAndroid READ isAndroid CONSTANT)
 
 public:
     explicit VaultManager(QObject *parent = nullptr);
@@ -79,6 +85,16 @@ public:
     void setAnimationsEnabled(bool v);
     bool minimizeToTray() const { return m_minimizeToTray; }
     void setMinimizeToTray(bool v);
+
+    QString defaultVaultPath() const;
+    bool isAndroid() const
+    {
+#if defined(Q_OS_ANDROID)
+        return true;
+#else
+        return false;
+#endif
+    }
 
     // --- Vault lifecycle ----------------------------------------------------
     Q_INVOKABLE void createVault(const QString &path, const QString &password);
@@ -139,6 +155,13 @@ public:
     // --- Recent vaults (paths only) ---------------------------------------------
     Q_INVOKABLE QStringList recentVaults();
     Q_INVOKABLE QString lastVaultPath();
+    Q_INVOKABLE bool fileExists(const QString &path);
+    // Resolves a picker URL (file:// on desktop, content:// via the
+    // Android Storage Access Framework) to a real local path. On Android
+    // content:// files are copied into app-private storage — this is how
+    // an existing .agvault picked from Downloads becomes openable, and
+    // how attachments/exports pick their targets.
+    Q_INVOKABLE QString localPathForUrl(const QUrl &url);
 
     // Called by main.cpp/activity filter.
     void pokeIdleTimer();
@@ -213,6 +236,7 @@ private:
     int m_clipboardClearSeconds = 15;
     bool m_animations = true;
     bool m_minimizeToTray = false;
+    QDateTime m_inactiveSince; // Android: when the app left the foreground
 };
 
 } // namespace ag

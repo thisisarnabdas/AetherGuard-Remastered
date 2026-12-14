@@ -1,9 +1,8 @@
 #include "Crypto.h"
 
 #include <botan/aead.h>
-#include <botan/argon2.h>
 #include <botan/hash.h>
-#include <botan/mem_ops.h>
+#include <botan/pwdhash.h>
 #include <botan/system_rng.h>
 
 #include <algorithm>
@@ -32,12 +31,16 @@ SecureBytes argon2id(std::span<const uint8_t> password,
                      const KdfParams &params,
                      size_t outLen)
 {
-    Botan::Argon2 argon2(2 /* Argon2id */, params.memoryKiB, params.iterations,
-                         params.parallelism);
+    // Modern public API (the botan/argon2.h header goes internal in
+    // Botan 4): PasswordHashFamily::create("Argon2id"), params are
+    // (memoryKiB, iterations, parallelism) — identical derivation.
+    const auto fam = Botan::PasswordHashFamily::create("Argon2id");
+    const auto ph = fam->from_params(params.memoryKiB, params.iterations,
+                                     params.parallelism);
     SecureBytes out(outLen);
-    argon2.derive_key(out.data(), out.size(),
-                      reinterpret_cast<const char *>(password.data()),
-                      password.size(), salt.data(), salt.size());
+    ph->derive_key(out.data(), out.size(),
+                   reinterpret_cast<const char *>(password.data()),
+                   password.size(), salt.data(), salt.size());
     return out;
 }
 
@@ -78,13 +81,13 @@ SecureBytes aes256GcmDecrypt(std::span<const uint8_t> key,
 
 void wipe(std::span<uint8_t> bytes) noexcept
 {
-    // Volatile stores + compiler barrier: the optimiser may not elide
-    // these (the buffer is live until the fence). Botan's SecureAllocator
-    // additionally wipes freed pages, so clear()+shrink below is belt
-    // and braces on top of this.
-    volatile uint8_t *p = bytes.data();
+    // Atomic stores + signal fence: the optimiser may not elide these
+    // (the buffer is live until the fence). This replaces the pre-C++20
+    // volatile wipe idiom (deprecated use of volatile). Botan's
+    // SecureAllocator additionally wipes freed pages, so
+    // clear()+shrink below is belt and braces on top of this.
     for (size_t i = 0; i < bytes.size(); ++i)
-        p[i] = 0;
+        std::atomic_ref<uint8_t>(bytes[i]).store(0, std::memory_order_relaxed);
     std::atomic_signal_fence(std::memory_order_seq_cst);
 }
 
@@ -113,7 +116,17 @@ QString toString(const SecureBytes &bytes)
 bool constantTimeEquals(std::span<const uint8_t> a,
                         std::span<const uint8_t> b) noexcept
 {
-    return a.size() == b.size() && Botan::constant_time_compare(a, b);
+    if (a.size() != b.size())
+        return false;
+    // Branchless XOR-accumulate (mem_ops.h goes internal in Botan 4);
+    // atomic_ref prevents optimising this into an early-exit memcmp.
+    unsigned int diff = 0;
+    std::atomic_ref<unsigned int> diffRef(diff);
+    for (size_t i = 0; i < a.size(); ++i)
+        diffRef.fetch_or(static_cast<unsigned int>(a[i])
+                             ^ static_cast<unsigned int>(b[i]),
+                         std::memory_order_relaxed);
+    return diff == 0;
 }
 
 QByteArray sha256(std::span<const uint8_t> data)

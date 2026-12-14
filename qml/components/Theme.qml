@@ -44,6 +44,12 @@ QtObject {
     readonly property int spacing: 16
     readonly property string fontFamily: Qt.application.font.family
 
+    // Touch platforms (Android/iOS) get larger hit targets.
+    readonly property bool isTouchPlatform:
+        Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property int touchHeight: isTouchPlatform ? 48 : 42
+    readonly property int touchHeightCompact: isTouchPlatform ? 40 : 32
+
     function dur(ms) { return animations ? ms : 0; }
 
     readonly property var avatarColors: [

@@ -8,8 +8,14 @@ Item {
     id: root
 
     property string mode: "unlock" // "unlock" | "create"
+    // Android: new vaults always live in app-private storage
+    // (defaultVaultPath) — scoped storage forbids typed arbitrary paths.
+    // Picking an existing vault still works via the SAF picker, which
+    // imports a copy into that same private storage.
     property string vaultPath: initialVaultPath !== "" ? initialVaultPath
-                                   : vaultManager.lastVaultPath()
+                                   : (vaultManager.isAndroid
+                                      ? vaultManager.defaultVaultPath
+                                      : vaultManager.lastVaultPath())
     property bool hasRecent: vaultManager.recentVaults().length > 0
 
     function urlToPath(u) {
@@ -36,7 +42,9 @@ Item {
             vaultManager.openVault(vaultPath, passwordField.text);
             passwordField.text = "";
         } else {
-            if (createPathField.text.trim() === "")
+            const dest = vaultManager.isAndroid ? vaultManager.defaultVaultPath
+                                                : createPathField.text.trim();
+            if (dest === "")
                 return;
             if (passwordField.text !== confirmField.text) {
                 confirmField.error = true;
@@ -44,7 +52,7 @@ Item {
                 shake.start();
                 return;
             }
-            vaultManager.createVault(createPathField.text.trim(), passwordField.text);
+            vaultManager.createVault(dest, passwordField.text);
         }
     }
 
@@ -54,7 +62,16 @@ Item {
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("AetherGuard vault (*.agvault)"), qsTr("All files (*)")]
         onAccepted: {
-            root.vaultPath = root.urlToPath(selectedFile);
+            if (vaultManager.isAndroid) {
+                // SAF returns a content:// URI: import a copy into
+                // app-private storage and unlock that copy.
+                const p = vaultManager.localPathForUrl(selectedFile);
+                if (p === "")
+                    return; // VaultManager surfaced the error
+                root.vaultPath = p;
+            } else {
+                root.vaultPath = root.urlToPath(selectedFile);
+            }
             root.mode = "unlock";
             passwordField.focusInput();
         }
@@ -71,11 +88,21 @@ Item {
         }
     }
 
-    // Card (centred, gently floating in)
+    // Card (centred, gently floating in). Wrapped in a Flickable so the
+    // form stays reachable on short/phone screens and when the Android
+    // soft keyboard shrinks the window (adjustResize).
+    Flickable {
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: Math.max(height, card.implicitHeight + 48)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
     ColumnLayout {
         id: card
-        anchors.centerIn: parent
-        width: 440
+        x: Math.max(0, (parent.width - width) / 2)
+        y: 24
+        width: Math.min(440, root.width - 32)
         spacing: 14
         opacity: 0
         transform: Translate { id: cardTranslate; y: 24 }
@@ -182,9 +209,10 @@ Item {
             }
         }
 
-        // Create mode: destination path
+        // Create mode: destination path (desktop only — Android creates
+        // the vault in app-private storage, see the note below)
         RowLayout {
-            visible: root.mode === "create"
+            visible: root.mode === "create" && !vaultManager.isAndroid
             Layout.fillWidth: true
             spacing: 8
             AppTextField {
@@ -199,6 +227,14 @@ Item {
                 compact: true
                 onClicked: saveDialog.open()
             }
+        }
+        Text {
+            visible: root.mode === "create" && vaultManager.isAndroid
+            text: qsTr("The vault will be created in AetherGuard's private app storage on this device. You can later open it, back it up or sync it from Settings.")
+            color: Theme.textDim
+            font.pixelSize: 11
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
         }
 
         PasswordField {
@@ -260,7 +296,8 @@ Item {
             enabled: !vaultManager.busy
                    && (root.mode === "unlock"
                        ? (root.vaultPath !== "" && passwordField.text !== "")
-                       : (createPathField.text.trim() !== "" && passwordField.text.length >= 8
+                       : ((vaultManager.isAndroid || createPathField.text.trim() !== "")
+                          && passwordField.text.length >= 8
                           && passwordField.text === confirmField.text))
             onClicked: root.submit()
         }
@@ -323,6 +360,7 @@ Item {
             }
         }
     }
+    } // Flickable
 
     Connections {
         target: vaultManager
@@ -335,6 +373,8 @@ Item {
     Component.onCompleted: {
         if (vaultPath === "")
             mode = "create";
+        else if (vaultManager.isAndroid && !vaultManager.fileExists(vaultPath))
+            mode = "create"; // first run: no vault in private storage yet
         passwordField.focusInput();
     }
 }

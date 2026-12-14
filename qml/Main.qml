@@ -10,8 +10,11 @@ ApplicationWindow {
     visible: true
     width: 1280
     height: 800
-    minimumWidth: 980
-    minimumHeight: 620
+    // Android/iOS run fullscreen in one activity: no desktop minimums
+    // (they would make the window unusable on a phone). The QML layout
+    // itself switches to a single-pane touch layout when narrow.
+    minimumWidth: Theme.isTouchPlatform ? 0 : 980
+    minimumHeight: Theme.isTouchPlatform ? 0 : 620
     title: qsTr("AetherGuard")
     color: Theme.bg
 
