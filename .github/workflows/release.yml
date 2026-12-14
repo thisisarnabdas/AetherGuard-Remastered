@@ -1,4 +1,12 @@
-name: Build (Windows)
+name: Release (Windows + Linux)
+
+# Single pipeline: build Windows (MSYS2) and Linux (Anylinux-AppImages /
+# sharun in an Arch container), then publish ONE GitHub Release containing
+# both platforms' assets:
+#   AetherGuard-<version>-windows-x64.exe   (NSIS installer)
+#   AetherGuard-<version>-windows-x64.zip   (portable)
+#   AetherGuard-<version>-x86_64.AppImage   (+ .zsync)
+# under the rolling tag v<version> (updated in place on every main build).
 
 on:
   push:
@@ -11,8 +19,13 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
+    name: Windows
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -72,18 +85,37 @@ jobs:
           name: AetherGuard-windows
           path: build-windows/AetherGuard-*-windows-x64.*
 
+  linux:
+    name: Linux AppImage (Anylinux)
+    runs-on: ubuntu-24.04
+    container: ghcr.io/pkgforge-dev/archlinux:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Preparing Container
+        uses: pkgforge-dev/anylinux-setup-action@ba7321e11074f9e387a0634e653d09b115d576cd # v6
+      - name: Install Dependencies
+        run: /bin/sh ./get-dependencies.sh
+      - name: Make AppImage
+        run: /bin/sh ./make-appimage.sh
+      - name: Upload artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: AppImage-x86_64
+          path: dist
+
   release:
-    name: Release Windows build
-    needs: windows
-    if: ${{ !cancelled() && github.ref_name == 'main' && needs.windows.result == 'success' }}
+    name: Publish unified Release
+    needs: [windows, linux]
+    if: ${{ !cancelled() && github.ref_name == 'main' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: AetherGuard-windows
+          pattern: "*"
           path: dist
-      - name: Publish GitHub Release (rolling v<version>)
+          merge-multiple: true
+      - name: Publish GitHub Release (rolling v<version>, Windows + Linux)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -92,9 +124,9 @@ jobs:
           echo "Releasing $TAG with assets:"
           ls -lh dist/
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/AetherGuard-*-windows-x64.* --clobber
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/AetherGuard-*-windows-x64.* \
+            gh release create "$TAG" dist/* \
               --title "AetherGuard $VERSION" \
               --generate-notes \
               --latest
